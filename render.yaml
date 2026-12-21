@@ -1,0 +1,28 @@
+# Render Blueprint for Apna Gmail (single persistent Node.js server + disk)
+# Mounts a persistent disk at /var/data for SQLite (apna.sqlite) and VAPID keys.
+services:
+  - type: web
+    name: apna-gmail
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    numInstances: 1
+    disk:
+      name: apna-gmail-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: COOKIE_SECURE
+        value: "1"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: APNA_DATA_DIR
+        value: /var/data
+      - key: PUBLIC_APP_URL
+        sync: false
+      - key: MASTER_KEY
+        sync: false

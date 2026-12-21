@@ -18,7 +18,7 @@ const PROD = process.argv.includes('--prod') || process.env.NODE_ENV === 'produc
 
 const app = express();
 app.disable('x-powered-by');
-app.set('trust proxy', 'loopback');
+app.set('trust proxy', process.env.TRUST_PROXY === '1' ? 1 : 'loopback');
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');

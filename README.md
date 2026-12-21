@@ -122,9 +122,31 @@ npm run build
 
 ---
 
-## Production Deployment (Hostinger VPS)
+## Production Deployment
 
-Because Apna Gmail maintains persistent **IMAP IDLE** connections, background reminder/scheduler timers, and a SQLite database (`node:sqlite`), deploy it on a **Hostinger VPS** (or compatible Node.js host supporting persistent processes and outbound ports `993`, `465`, `587`) — not ordinary static/shared hosting.
+> **Important:** Do **not** deploy this repo directly to **Vercel**. Vercel serverless functions have no persistent filesystem (for SQLite + encryption keys) and cannot keep long-running **IMAP IDLE** connections, scheduled-send timers, reminder timers, or in-memory SSE streams alive.
+
+### Easiest Option: Railway or Render (5 Minutes, Zero Rewrite)
+
+Both platforms deploy directly from this GitHub repo using the included [`Dockerfile`](Dockerfile), keeping **every** feature working (SQLite on a persistent volume, real Hostinger IMAP IDLE, SMTP 465/587, SSE, scheduled sends, reminders, and Web Push).
+
+**Railway (`railway.json` included):**
+1. Go to [railway.app](https://railway.app) → **New Project** → **Deploy from GitHub Repo** → select `amangovindrao/apnagmail`.
+2. Add a **Volume** mounted at `/var/data` (stores `apna.sqlite` and `vapid.json`).
+3. Set these **Variables**:
+   - `PUBLIC_APP_URL` = `https://apnagmail.yashit.it`
+   - `MASTER_KEY` = 64-char hex string from `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`
+4. Under **Settings → Networking → Custom Domain**, add `apnagmail.yashit.it` and create the `CNAME` record Railway shows in your DNS manager.
+   *(Keep replicas at `1` so only one IMAP IDLE worker runs per mailbox.)*
+
+**Render (`render.yaml` included):**
+1. Go to [render.com](https://render.com) → **New → Blueprint** → connect `amangovindrao/apnagmail`.
+2. Fill in `PUBLIC_APP_URL` (`https://apnagmail.yashit.it`) and `MASTER_KEY` (64-char hex string).
+3. Add your custom domain `apnagmail.yashit.it` under **Settings → Custom Domains** and point your DNS record to Render.
+
+### Alternative: Hostinger VPS
+
+Because Apna Gmail maintains persistent **IMAP IDLE** connections, background reminder/scheduler timers, and a SQLite database (`node:sqlite`), a VPS (or compatible Node.js host supporting persistent processes and outbound ports `993`, `465`, `587`) is required instead of ordinary static/shared hosting.
 
 Ready-to-use configs are provided in `deploy/`:
 - `deploy/nginx.apnagmail.yashit.it.conf` — Nginx reverse proxy with HTTPS redirect, TLS 1.2/1.3, HSTS, dotfile/DB blocking, and unbuffered SSE proxy.
