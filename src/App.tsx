@@ -53,6 +53,7 @@ function buildMailParams(view: ViewState, accountFilter: number | 'all', search:
   if (search.unread) p.set('unread', search.unread);
   if (search.important) p.set('important', '1');
   if (search.starred) p.set('starred', '1');
+  if (search.sort && search.sort !== 'newest') p.set('sort', search.sort);
   if (view.name !== 'label' && search.labelId) p.set('labelId', search.labelId);
   if (view.name !== 'category' && search.category) p.set('category', search.category);
   return p.toString();
@@ -137,6 +138,10 @@ export default function App() {
     setConnectOpen(true);
   }, []);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [installOpen, setInstallOpen] = useState(false);
+  const [installPrompt, setInstallPrompt] = useState<any>(null);
+  const isIos = useMemo(() => /iphone|ipad|ipod/i.test(navigator.userAgent), []);
+  const isStandalone = useMemo(() => window.matchMedia?.('(display-mode: standalone)').matches || (navigator as any).standalone === true, []);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -245,6 +250,9 @@ export default function App() {
         }
       });
     }
+    const onBip = (e: Event) => { e.preventDefault(); setInstallPrompt(e); };
+    window.addEventListener('beforeinstallprompt', onBip);
+    return () => window.removeEventListener('beforeinstallprompt', onBip);
   }, []);
 
   // Load everything when signed in, then listen for real-time events.
@@ -370,6 +378,41 @@ export default function App() {
     applyLink(window.location.href);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me]);
+
+  // Handle Web Share Target payloads (/?share=1) stored by service worker.
+  useEffect(() => {
+    if (!me || !summary?.accounts.length) return;
+    const p = new URLSearchParams(window.location.search);
+    if (p.get('share') !== '1') return;
+    (async () => {
+      try {
+        const cache = await window.caches?.open('apna-gmail-share-v1');
+        const res = await cache?.match('/__apna_shared__');
+        if (!res) return;
+        const payload = await res.json();
+        await cache?.delete('/__apna_shared__');
+        const parts: string[] = [];
+        if (payload.text) parts.push(escapeHtml(String(payload.text)).replace(/\n/g, '<br>'));
+        if (payload.url) {
+          const safeUrl = /^https?:\/\//i.test(payload.url) ? payload.url : '';
+          if (safeUrl) parts.push(`<a href="${escapeHtml(safeUrl)}">${escapeHtml(safeUrl)}</a>`);
+          else parts.push(escapeHtml(String(payload.url)));
+        }
+        openCompose({
+          mode: 'new',
+          subject: String(payload.title || ''),
+          bodyHtml: `<p>${parts.join('<br><br>') || '<br>'}</p>`,
+          attachments: Array.isArray(payload.files) ? payload.files : [],
+        });
+        toast('Shared content loaded into composer', 'success');
+      } catch {
+        /* ignore malformed share data */
+      } finally {
+        history.replaceState(null, '', '/');
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [me?.user.id, summary?.accounts.length]);
 
   // ---------- actions ----------
   const applyOptimistic = useCallback((ids: number[], action: string) => {
@@ -896,6 +939,26 @@ export default function App() {
                     <button className="pop-item accent" onClick={() => { setProfileOpen(false); setConnectOpen(true); }}><Icon name="plus" size={16} /> Add professional email account</button>
                     <div className="pop-sep" />
                     <button className="pop-item" onClick={() => { setProfileOpen(false); go('settings'); setSettingsTab('accounts'); }}><Icon name="settings" size={16} /> Manage accounts &amp; settings</button>
+                    {!isStandalone && (
+                      <button
+                        className="pop-item accent"
+                        onClick={async () => {
+                          setProfileOpen(false);
+                          if (installPrompt && !isIos) {
+                            try {
+                              await installPrompt.prompt();
+                              setInstallPrompt(null);
+                            } catch {
+                              setInstallOpen(true);
+                            }
+                          } else {
+                            setInstallOpen(true);
+                          }
+                        }}
+                      >
+                        <Icon name="download" size={16} /> {isIos ? 'Install app (iPhone / iPad)' : 'Install Apna Gmail app'}
+                      </button>
+                    )}
                     <button className="pop-item" onClick={() => { setProfileOpen(false); setHelpOpen(true); }}><Icon name="help" size={16} /> Help &amp; setup guide</button>
                     <button className="pop-item danger" onClick={() => void logout()}><Icon name="logout" size={16} /> Sign out</button>
                   </div>
@@ -935,6 +998,15 @@ export default function App() {
                 onToggleLabel={(ids, labelId, add) => { void toggleLabel(ids, labelId, add).catch(() => {}); }}
                 onCreateLabel={async (name) => { await createLabel(name); }}
                 onLoadMore={() => void loadList({ append: true })}
+                onFetchOlder={async (accountId, folderPath) => {
+                  try {
+                    const r = await api<{ loaded: number }>('/api/mail/older', { body: { accountId, folderPath, limit: 100 } });
+                    await reloadAll(true);
+                    toast(r.loaded > 0 ? `Loaded ${r.loaded} older emails from server` : 'No older emails left on server');
+                  } catch (e) {
+                    toast(errorMessage(e), 'error');
+                  }
+                }}
                 onRefresh={() => void loadList()}
                 onCopyOtp={(item) => void copyOtp(item)}
                 onAddAccount={() => setConnectOpen(true)}
@@ -1050,6 +1122,39 @@ export default function App() {
             ))}
           </div>
         </Modal>
+      )}
+
+      {installOpen && (
+        <Modal title="Install Apna Gmail" onClose={() => setInstallOpen(false)}>
+          <div className="help-body">
+            {isIos ? (
+              <>
+                <p>Install Apna Gmail on your iPhone or iPad for full-screen access, swipe gestures, and push notifications:</p>
+                <ol>
+                  <li>Tap the <strong>Share</strong> icon (square with arrow pointing up) in Safari&apos;s bottom toolbar.</li>
+                  <li>Scroll down and tap <strong>Add to Home Screen</strong>.</li>
+                  <li>Tap <strong>Add</strong> in the top-right corner.</li>
+                  <li>Open <strong>Apna Gmail</strong> from your Home Screen icon, then turn on notifications under <strong>Settings → Notifications</strong>.</li>
+                </ol>
+              </>
+            ) : (
+              <>
+                <p>Install Apna Gmail as an app for fast startup, notifications, and sharing files/links from other apps:</p>
+                <ol>
+                  <li>On <strong>Android (Chrome/Edge):</strong> open the browser menu (<code>⋮</code>) → <strong>Install app</strong> or <strong>Add to Home screen</strong>.</li>
+                  <li>On <strong>Desktop (Chrome/Edge):</strong> click the install icon in the right side of the address bar.</li>
+                </ol>
+              </>
+            )}
+          </div>
+        </Modal>
+      )}
+
+      {!thread && !compose && (
+        <button type="button" className="mobile-fab" aria-label="Compose email" onClick={() => openCompose()}>
+          <Icon name="compose" size={20} />
+          <span>Compose</span>
+        </button>
       )}
 
       <div className="toasts" aria-live="polite">

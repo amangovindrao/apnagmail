@@ -337,11 +337,12 @@ export interface SearchState {
   starred: boolean;
   labelId: string;
   category: string;
+  sort?: 'newest' | 'oldest' | 'unread' | 'sender' | 'largest';
 }
 
 export const EMPTY_SEARCH: SearchState = {
   q: '', from: '', to: '', subject: '', keyword: '', dateFrom: '', dateTo: '',
-  hasAttachment: false, unread: '', important: false, starred: false, labelId: '', category: '',
+  hasAttachment: false, unread: '', important: false, starred: false, labelId: '', category: '', sort: 'newest',
 };
 
 export interface ScheduledItem {

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api, errorMessage } from '../api';
 import { Avatar, Icon, Modal, Spinner } from '../ui';
-import { copyText, escapeHtml, formatSize, fullDateTime, senderName } from '../lib/format';
+import { copyText, cleanSnippet, escapeHtml, formatSize, fullDateTime, senderName } from '../lib/format';
 import type { Address, Attachment, FolderInfo, Label, Settings, ThreadMessage } from '../types';
 
 interface ReaderProps {
@@ -88,6 +88,19 @@ export function Reader({ thread, settings, labels, folders, onClose, onAction, o
     bodyRef.current?.scrollTo({ top: 0 });
   }, [thread.threadId]);
 
+  // Allow Escape key to close the open email reader (when no modal/compose is open).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (previewAtt) { setPreviewAtt(null); setPreviewText(''); return; }
+      if (popover) { setPopover(null); return; }
+      if (document.querySelector('.compose-overlay, .modal-overlay')) return;
+      onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose, previewAtt, popover]);
+
   const ids = messages.map((m) => m.id);
   const accountId = thread.accountId;
   const moveFolders = useMemo(() => folders.filter((f) => f.accountId === accountId && !['inbox', 'sent', 'drafts', 'trash', 'spam', 'archive'].includes(f.specialUse)), [folders, accountId]);
@@ -149,7 +162,7 @@ export function Reader({ thread, settings, labels, folders, onClose, onAction, o
   return (
     <section className="reader" aria-label="Email conversation">
       <div className="reader-toolbar">
-        <button className="icon-btn reader-back" onClick={onClose} title="Back to inbox" aria-label="Back to inbox"><Icon name="chevronLeft" /></button>
+        <button className="icon-btn reader-back" onClick={onClose} title="Back to list (Esc)" aria-label="Back to inbox"><Icon name="chevronLeft" /></button>
         <button className="icon-btn" title="Archive" aria-label="Archive" disabled={busy} onClick={() => void run(() => onAction(ids, 'archive'), true)}><Icon name="archive" /></button>
         <button className="icon-btn" title="Delete" aria-label="Delete" disabled={busy} onClick={() => void run(() => onAction(ids, 'trash'), true)}><Icon name="trash" /></button>
         <button className="icon-btn" title="Report spam" aria-label="Report spam" disabled={busy} onClick={() => void run(() => onAction(ids, 'spam'), true)}><Icon name="alert" /></button>
@@ -217,6 +230,8 @@ export function Reader({ thread, settings, labels, folders, onClose, onAction, o
           )}
         </div>
         <button className="icon-btn" title="Print" aria-label="Print" onClick={printThread}><Icon name="print" /></button>
+        <span className="toolbar-grow" />
+        <button className="icon-btn reader-close" onClick={onClose} title="Close email (Esc)" aria-label="Close email"><Icon name="close" size={19} /></button>
       </div>
       <div className="reader-scroll" ref={bodyRef}>
         <div className="reader-head">
@@ -245,7 +260,7 @@ export function Reader({ thread, settings, labels, folders, onClose, onAction, o
                   <div className="tiny muted msg-to">
                     to {m.to.map((t) => t.name || t.email).join(', ') || '(no recipient)'}
                     {m.cc.length > 0 && <span> · cc {m.cc.map((t) => t.name || t.email).join(', ')}</span>}
-                    {!isOpen && <span className="msg-preview"> — {m.snippet}</span>}
+                    {!isOpen && cleanSnippet(m.snippet) && <span className="msg-preview"> — {cleanSnippet(m.snippet)}</span>}
                   </div>
                 </div>
                 <div className="msg-head-right">

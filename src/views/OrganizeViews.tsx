@@ -51,6 +51,7 @@ export function TasksView({ refreshTick, focusId, onOpenEmail, onChanged, toast 
   const [editId, setEditId] = useState<number | null>(null);
   const [edit, setEdit] = useState({ title: '', deadline: '', remindAt: '', priority: 'normal', description: '' });
   const [snoozeOpenId, setSnoozeOpenId] = useState<number | null>(null);
+  const [taskFilter, setTaskFilter] = useState<'all' | 'suggested' | 'open' | 'high' | 'due' | 'done'>('all');
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -110,12 +111,26 @@ export function TasksView({ refreshTick, focusId, onOpenEmail, onChanged, toast 
   const suggested = tasks.filter((t) => t.status === 'suggested');
   const open = tasks.filter((t) => t.status === 'confirmed');
   const done = tasks.filter((t) => t.status === 'done');
+  const dueSoonCount = [...suggested, ...open].filter((t) => {
+    const tone = relativeDue(t.deadline).tone;
+    return tone === 'overdue' || tone === 'today' || tone === 'soon';
+  }).length;
+  const highCount = [...suggested, ...open].filter((t) => t.priority === 'high').length;
+
+  const filterList = (list: TaskItem[]) => {
+    if (taskFilter === 'high') return list.filter((t) => t.priority === 'high');
+    if (taskFilter === 'due') return list.filter((t) => ['overdue', 'today', 'soon'].includes(relativeDue(t.deadline).tone));
+    return list;
+  };
+  const visSuggested = (taskFilter === 'all' || taskFilter === 'suggested' || taskFilter === 'high' || taskFilter === 'due') ? filterList(suggested) : [];
+  const visOpen = (taskFilter === 'all' || taskFilter === 'open' || taskFilter === 'high' || taskFilter === 'due') ? filterList(open) : [];
+  const visDone = (taskFilter === 'all' || taskFilter === 'done') ? done : [];
 
   const renderTask = (t: TaskItem) => {
     const due = relativeDue(t.deadline);
     const editing = editId === t.id;
     return (
-      <div key={t.id} id={`focus-${t.id}`} className={`item-card ${t.status === 'done' ? 'is-done' : ''}`}>
+      <div key={t.id} id={`focus-${t.id}`} className={`item-card task-card prio-${t.priority} ${t.status === 'done' ? 'is-done' : ''} ${t.status === 'suggested' ? 'is-suggested' : ''}`}>
         {editing ? (
           <div className="edit-form">
             <input value={edit.title} onChange={(e) => setEdit({ ...edit, title: e.target.value })} placeholder="Task title" maxLength={200} />
@@ -190,23 +205,63 @@ export function TasksView({ refreshTick, focusId, onOpenEmail, onChanged, toast 
   };
 
   return (
-    <div className="page">
+    <div className="page tasks-page">
       <div className="page-head">
-        <div><h1>Tasks</h1><p className="muted">Tasks you add, plus suggestions detected from your emails. Suggestions are never confirmed for you.</p></div>
+        <div><h1>Tasks</h1><p className="muted">Track your work and accept suggestions detected from email. Nothing is confirmed automatically.</p></div>
       </div>
-      <form className="add-form" onSubmit={add}>
-        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Add a task, e.g. Send the project report" maxLength={200} aria-label="New task title" />
+
+      <div className="task-kpi-grid">
+        <button type="button" className={`task-kpi ${taskFilter === 'suggested' ? 'active' : ''}`} onClick={() => setTaskFilter(taskFilter === 'suggested' ? 'all' : 'suggested')}>
+          <span className="kpi-label">Suggestions</span>
+          <strong className="kpi-num">{suggested.length}</strong>
+        </button>
+        <button type="button" className={`task-kpi ${taskFilter === 'open' ? 'active' : ''}`} onClick={() => setTaskFilter(taskFilter === 'open' ? 'all' : 'open')}>
+          <span className="kpi-label">Open tasks</span>
+          <strong className="kpi-num">{open.length}</strong>
+        </button>
+        <button type="button" className={`task-kpi warn ${taskFilter === 'due' ? 'active' : ''}`} onClick={() => setTaskFilter(taskFilter === 'due' ? 'all' : 'due')}>
+          <span className="kpi-label">Due soon</span>
+          <strong className="kpi-num">{dueSoonCount}</strong>
+        </button>
+        <button type="button" className={`task-kpi done ${taskFilter === 'done' ? 'active' : ''}`} onClick={() => setTaskFilter(taskFilter === 'done' ? 'all' : 'done')}>
+          <span className="kpi-label">Completed</span>
+          <strong className="kpi-num">{done.length}</strong>
+        </button>
+      </div>
+
+      <form className="add-form task-add-card" onSubmit={add}>
+        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Add a new task — e.g. Send the project report" maxLength={200} aria-label="New task title" />
         <input type="date" value={deadline} onChange={(e) => setDeadline(e.target.value)} aria-label="Task deadline" />
-        <select value={priority} onChange={(e) => setPriority(e.target.value)} aria-label="Task priority"><option value="high">High</option><option value="normal">Normal</option><option value="low">Low</option></select>
+        <select value={priority} onChange={(e) => setPriority(e.target.value)} aria-label="Task priority"><option value="high">High priority</option><option value="normal">Normal</option><option value="low">Low</option></select>
         <button className="btn btn-primary" disabled={busy || !title.trim()}><Icon name="plus" size={16} /> Add task</button>
       </form>
+
+      <div className="hub-chips task-filter-bar" role="tablist" aria-label="Filter tasks">
+        {([
+          ['all', `All (${tasks.length})`],
+          ['suggested', `Suggested (${suggested.length})`],
+          ['open', `Open (${open.length})`],
+          ['high', `High priority (${highCount})`],
+          ['due', `Due soon (${dueSoonCount})`],
+          ['done', `Completed (${done.length})`],
+        ] as [typeof taskFilter, string][]).map(([id, label]) => (
+          <button key={id} role="tab" aria-selected={taskFilter === id} className={`hub-chip compact-chip ${taskFilter === id ? 'active' : ''}`} onClick={() => setTaskFilter(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
+
       {loading ? <div className="center-pad"><Spinner /></div> : (
         <>
-          {suggested.length > 0 && <><h2 className="section-title">Suggestions from email <span className="count-pill">{suggested.length}</span></h2>{suggested.map(renderTask)}</>}
-          <h2 className="section-title">Open tasks <span className="count-pill">{open.length}</span></h2>
-          {open.length === 0 && suggested.length === 0 && <EmptyState icon="task" title="No open tasks" text="When an email asks you to do something with a deadline, a task suggestion appears here." />}
-          {open.map(renderTask)}
-          {done.length > 0 && <><h2 className="section-title">Completed <span className="count-pill">{done.length}</span></h2>{done.map(renderTask)}</>}
+          {visSuggested.length > 0 && <><h2 className="section-title"><Icon name="sparkles" size={15} /> Suggestions from email <span className="count-pill">{visSuggested.length}</span></h2>{visSuggested.map(renderTask)}</>}
+          {(taskFilter === 'all' || taskFilter === 'open' || taskFilter === 'high' || taskFilter === 'due') && (
+            <>
+              <h2 className="section-title">Open tasks <span className="count-pill">{visOpen.length}</span></h2>
+              {visOpen.length === 0 && visSuggested.length === 0 && <EmptyState icon="task" title={taskFilter === 'all' ? 'No open tasks' : 'No tasks match this filter'} text="When an email asks you to do something with a deadline, a task suggestion appears here." />}
+              {visOpen.map(renderTask)}
+            </>
+          )}
+          {visDone.length > 0 && <><h2 className="section-title">Completed <span className="count-pill">{visDone.length}</span></h2>{visDone.map(renderTask)}</>}
         </>
       )}
     </div>

@@ -303,16 +303,16 @@ async function syncFolder(client: ImapFlow, account: AccountRow, folder: FolderR
     }
     run('UPDATE folders SET last_uid = ? WHERE id = ?', Math.max(maxUid, folder.last_uid), folder.id);
 
-    // 1b) Backfill a small batch of unloaded inbox bodies (recovers cleanly after transient network drops).
-    if (!newUids.length && folder.special_use === 'inbox') {
+    // 1b) Backfill a small batch of unloaded inbox & sent bodies (recovers cleanly after initial limit or transient drops).
+    if (!newUids.length && (folder.special_use === 'inbox' || folder.special_use === 'sent')) {
       const pending = all<{ id: number; uid: number }>(
-        'SELECT id, uid FROM messages WHERE account_id = ? AND folder_path = ? AND body_loaded = 0 AND uid > 0 AND size <= ? ORDER BY date DESC LIMIT 10',
+        'SELECT id, uid FROM messages WHERE account_id = ? AND folder_path = ? AND body_loaded = 0 AND uid > 0 AND size <= ? ORDER BY date DESC LIMIT 20',
         account.id, folder.path, MAX_AUTO_BODY_SIZE,
       );
       if (pending.length) {
-        await loadBodies(client, account, folder, [], Math.min(opts.bodyLimit, pending.length), pending);
+        await loadBodies(client, account, folder, [], Math.min(Math.max(opts.bodyLimit, 15), pending.length), pending);
         for (const p of pending) {
-          try { await processMessage(p.id, { special: folder.special_use, isNew: true, notify: false }); } catch { /* best-effort */ }
+          try { await processMessage(p.id, { special: folder.special_use, isNew: folder.special_use === 'inbox', notify: false }); } catch { /* best-effort */ }
         }
       }
     }

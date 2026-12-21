@@ -515,6 +515,19 @@ api.get('/mail', requireAuth, (req, res) => {
   const offset = (page - 1) * limit;
   const fromClause = `FROM messages m JOIN accounts a ON a.id = m.account_id LEFT JOIN folders f ON f.account_id = m.account_id AND f.path = m.folder_path WHERE ${where}`;
   const wantThreads = p.threaded !== '0' && view !== 'snoozed' && !['sent', 'drafts', 'trash', 'spam'].includes(view);
+  const sort = str(p.sort, 20) || 'newest';
+  const orderThreaded =
+    sort === 'oldest' ? 'date ASC, id ASC'
+      : sort === 'unread' ? 'CASE WHEN thread_unread > 0 THEN 0 ELSE 1 END ASC, date DESC, id DESC'
+        : sort === 'sender' ? 'lower(COALESCE(NULLIF(from_name, \'\'), from_email)) ASC, date DESC'
+          : sort === 'largest' ? 'size DESC, date DESC'
+            : 'date DESC, id DESC';
+  const orderFlat =
+    sort === 'oldest' ? 'm.date ASC, m.id ASC'
+      : sort === 'unread' ? 'm.is_read ASC, m.date DESC, m.id DESC'
+        : sort === 'sender' ? 'lower(COALESCE(NULLIF(m.from_name, \'\'), m.from_email)) ASC, m.date DESC'
+          : sort === 'largest' ? 'm.size DESC, m.date DESC'
+            : 'm.date DESC, m.id DESC';
 
   let messages: any[];
   let total: number;
@@ -529,14 +542,14 @@ api.get('/mail', requireAuth, (req, res) => {
           SUM(CASE WHEN m.is_starred = 1 THEN 1 ELSE 0 END) OVER (PARTITION BY m.account_id, m.thread_id) AS thread_starred,
           SUM(CASE WHEN m.is_important = 1 THEN 1 ELSE 0 END) OVER (PARTITION BY m.account_id, m.thread_id) AS thread_important
         ${fromClause}
-      ) WHERE rn = 1 ORDER BY date DESC, id DESC LIMIT ? OFFSET ?`,
+      ) WHERE rn = 1 ORDER BY ${orderThreaded} LIMIT ? OFFSET ?`,
       ...args, limit, offset,
     );
   } else {
     total = get<{ c: number }>(`SELECT COUNT(*) AS c ${fromClause}`, ...args)?.c || 0;
     messages = all(
       `SELECT ${SUMMARY_COLS}, 1 AS thread_count, CASE WHEN m.is_read = 0 THEN 1 ELSE 0 END AS thread_unread, m.is_starred AS thread_starred, m.is_important AS thread_important
-       ${fromClause} ORDER BY m.date DESC, m.id DESC LIMIT ? OFFSET ?`,
+       ${fromClause} ORDER BY ${orderFlat} LIMIT ? OFFSET ?`,
       ...args, limit, offset,
     ).map((r) => ({ ...r }));
   }

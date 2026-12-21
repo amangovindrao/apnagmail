@@ -12,6 +12,8 @@ const PATTERNS: { re: RegExp; group: number; strong: boolean }[] = [
   { re: new RegExp(`${KEYWORD}[\\s:：#-]{0,10}(?:is\\s+)?[\\s:：#-]{0,10}${CODE}`, 'gi'), group: 1, strong: true },
   // "123456 is your verification code"
   { re: new RegExp(`\\b${CODE}\\b\\s*(?:is\\s+)?(?:your|the)\\s+(?:[a-z-]+\\s+){0,3}${KEYWORD}`, 'gi'), group: 1, strong: true },
+  // "382842 is your Instagram code" / "482913 is your Google login code"
+  { re: /\b([0-9]{4,8})\b\s+is\s+(?:your|the)\s+(?:[a-z0-9'.-]+\s+){0,3}code\b/gi, group: 1, strong: true },
   // "Use 123456 to verify your email" / "Enter code 123456"
   { re: new RegExp(`\\b(?:use|enter|type|submit|input)\\s+(?:the\\s+)?(?:code\\s+)?${CODE}\\b`, 'gi'), group: 1, strong: true },
   // "code: 123456" (weaker)

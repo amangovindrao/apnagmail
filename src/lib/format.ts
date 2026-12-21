@@ -6,16 +6,22 @@ export function parseDate(iso: string | null | undefined): Date | null {
   return isNaN(d.getTime()) ? null : d;
 }
 
-/** Gmail-style compact list date: time today, "Dec 12" this year, "12/12/24" otherwise. */
+/** Always shows both date and time cleanly: "Today · 1:09 AM", "Dec 21 · 9:42 PM", "Dec 20, 2025 · 4:15 PM". */
 export function listDate(iso: string): string {
   const d = parseDate(iso);
   if (!d) return '';
   const now = new Date();
+  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   if (d.toDateString() === now.toDateString()) {
-    return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    return `Today · ${time}`;
   }
-  if (d.getFullYear() === now.getFullYear()) return `${MONTHS[d.getMonth()]} ${d.getDate()}`;
-  return `${d.getDate()}/${d.getMonth() + 1}/${String(d.getFullYear()).slice(2)}`;
+  const yest = new Date(now);
+  yest.setDate(now.getDate() - 1);
+  if (d.toDateString() === yest.toDateString()) {
+    return `Yesterday · ${time}`;
+  }
+  if (d.getFullYear() === now.getFullYear()) return `${MONTHS[d.getMonth()]} ${d.getDate()} · ${time}`;
+  return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()} · ${time}`;
 }
 
 export function fullDateTime(iso: string | null | undefined): string {
@@ -62,6 +68,31 @@ export function initials(name: string, email = ''): string {
 
 export function senderName(fromName: string, fromEmail: string): string {
   return (fromName || '').trim() || (fromEmail || '').split('@')[0] || 'Unknown';
+}
+
+export function cleanSnippet(raw: string | null | undefined, max = 160): string {
+  if (!raw) return '';
+  const cleaned = raw
+    .replace(/(?:\b(?:image|logo|icon|banner|avatar)\s*)?\[(?:https?:|mailto:|tel:)[^\]]*\]/gi, ' ')
+    .replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/gi, '$1')
+    .replace(/\[(?:https?:\/\/)[^\]\s]*(?:…|\.\.\.)?\]?/gi, ' ')
+    .replace(/https?:\/\/\S+/gi, ' ')
+    .replace(/\[\s*\]/g, ' ')
+    .replace(/[\u200b-\u200f\ufeff\u00a0]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s\-–—|:;,·]+/, '')
+    .trim();
+  return cleaned.length > max ? `${cleaned.slice(0, max - 1).trimEnd()}…` : cleaned;
+}
+
+export function formatRecipients(toJson: string | undefined): string {
+  try {
+    const arr = JSON.parse(toJson || '[]');
+    if (!Array.isArray(arr) || !arr.length) return '';
+    return arr.map((x: any) => (x?.name || x?.email || '').trim()).filter(Boolean).slice(0, 2).join(', ');
+  } catch {
+    return '';
+  }
 }
 
 export function avatarColor(seed: string): string {
