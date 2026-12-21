@@ -1,0 +1,27 @@
+[Unit]
+Description=Apna Gmail (standalone IMAP/SMTP webmail client)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=apnagmail
+Group=apnagmail
+WorkingDirectory=/opt/apna-gmail
+EnvironmentFile=/etc/apna-gmail/apna-gmail.env
+ExecStart=/usr/bin/node --import tsx server/index.ts --prod
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=15
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/apna-gmail
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

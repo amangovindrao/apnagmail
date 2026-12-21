@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Apna Gmail">
+  <defs>
+    <clipPath id="round"><rect width="512" height="512" rx="112"/></clipPath>
+  </defs>
+  <g clip-path="url(#round)">
+    <rect width="512" height="512" fill="#1f5eff"/>
+    <rect x="512" y="0" width="512" height="512" fill="#1749d6" opacity="0.35"/>
+    <rect x="0" y="300" width="512" height="212" fill="#0f3bb8" opacity="0.35"/>
+    <rect x="238" y="40" width="36" height="0" fill="#fff"/>
+    <rect x="92" y="150" width="328" height="214" rx="34" fill="#ffffff"/>
+    <path d="M120 182 L256 296 L392 182" fill="none" stroke="#1f5eff" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M204 252 H308" stroke="#1f5eff" stroke-width="34" stroke-linecap="round"/>
+  </g>
+</svg>

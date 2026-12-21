@@ -1,0 +1,14 @@
+node_modules
+dist
+data
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+vapid.json
+*.log
+.freebuff
