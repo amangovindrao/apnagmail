@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api, errorMessage } from './api';
 import { Avatar, Icon, Logo, Modal, Spinner, type IconName } from './ui';
 import { AuthScreen } from './components/AuthScreen';
@@ -876,10 +877,10 @@ export default function App() {
                 <Icon name="bell" />
                 {notifUnread > 0 && <span className="bell-badge">{notifUnread > 99 ? '99+' : notifUnread}</span>}
               </button>
-              {notifOpen && (
+              {notifOpen && createPortal(
                 <>
                   <div className="pop-backdrop" onClick={() => setNotifOpen(false)} />
-                  <div className="popover notif-pop">
+                  <div className="popover notif-pop popover-portal">
                     <div className="notif-head">
                       <strong>Notifications</strong>
                       <div>
@@ -909,17 +910,18 @@ export default function App() {
                     </div>
                     <button className="notif-settings" onClick={() => { setNotifOpen(false); go('settings'); setSettingsTab('notifications'); }}>Notification settings</button>
                   </div>
-                </>
+                </>,
+                document.body,
               )}
             </div>
             <div className="pop-anchor">
               <button className="profile-btn" onClick={() => { setProfileOpen((v) => !v); setNotifOpen(false); }} aria-label="Account menu and switcher">
                 <Avatar name={me.user.name} email={me.user.email} size={32} />
               </button>
-              {profileOpen && (
+              {profileOpen && createPortal(
                 <>
                   <div className="pop-backdrop" onClick={() => setProfileOpen(false)} />
-                  <div className="popover profile-pop">
+                  <div className="popover profile-pop popover-portal">
                     <div className="profile-head">
                       <Avatar name={me.user.name} email={me.user.email} size={40} />
                       <div><strong>{me.user.name}</strong><span className="tiny muted">{me.user.email}</span><span className="tiny badge badge-green"><Icon name="shield" size={11} /> Signed in securely</span></div>
@@ -962,7 +964,8 @@ export default function App() {
                     <button className="pop-item" onClick={() => { setProfileOpen(false); setHelpOpen(true); }}><Icon name="help" size={16} /> Help &amp; setup guide</button>
                     <button className="pop-item danger" onClick={() => void logout()}><Icon name="logout" size={16} /> Sign out</button>
                   </div>
-                </>
+                </>,
+                document.body,
               )}
             </div>
           </div>

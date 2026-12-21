@@ -3,8 +3,28 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>Apna Gmail</title>
-    <meta name="description" content="Apna Gmail is a fast, professional email client for your Hostinger business mailboxes and other IMAP/SMTP accounts." />
+    <title>Apna Gmail — Connect All Your Professional Emails in One Place</title>
+    <meta name="description" content="Connect all your professional emails in one place. Apna Gmail is a fast, secure, Gmail-style unified inbox for Hostinger Business Email and custom domain IMAP/SMTP accounts with OTP detection, AI meeting & task extraction, swipe gestures, and mobile PWA support." />
+    <meta name="keywords" content="Apna Gmail, connect all professional emails in one place, Hostinger business email client, unified inbox, multi-account email app, custom domain webmail, IMAP SMTP client, OTP detection email app, business email PWA, manage multiple domains email, Gmail alternative for business email" />
+    <meta name="author" content="Apna Gmail" />
+    <meta name="application-name" content="Apna Gmail" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+    <link rel="canonical" href="https://apnagmail.yashit.in/" />
+
+    <!-- Open Graph (Social & AI Preview) -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Apna Gmail" />
+    <meta property="og:url" content="https://apnagmail.yashit.in/" />
+    <meta property="og:title" content="Apna Gmail — Connect All Your Professional Emails in One Place" />
+    <meta property="og:description" content="One secure, Gmail-inspired workspace for all your Hostinger and custom-domain business emails. Real-time IMAP IDLE sync, instant OTP copy, smart meeting & task detection, AES-256-GCM encryption, and installable mobile PWA." />
+    <meta property="og:image" content="https://apnagmail.yashit.in/icons/icon-512.png" />
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Apna Gmail — Connect All Your Professional Emails in One Place" />
+    <meta name="twitter:description" content="Manage every business domain mailbox in one fast, encrypted unified inbox with OTP detection, tasks, meetings, and mobile PWA." />
+    <meta name="twitter:image" content="https://apnagmail.yashit.in/icons/icon-512.png" />
+
     <meta name="theme-color" content="#1a73e8" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -15,8 +35,77 @@
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Apna Gmail" />
+
+    <!-- Structured Data (SEO / GEO / AEO) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "SoftwareApplication",
+            "name": "Apna Gmail",
+            "url": "https://apnagmail.yashit.in/",
+            "applicationCategory": "BusinessApplication",
+            "operatingSystem": "Web, Android, iOS, Windows, macOS",
+            "description": "Connect all your professional emails in one place. A standalone, encrypted Gmail-style email client built for Hostinger Business Email and custom-domain IMAP/SMTP mailboxes.",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "INR"
+            },
+            "featureList": [
+              "Connect multiple Hostinger Business Email and custom-domain IMAP/SMTP accounts",
+              "Unified Inbox and All Mail view across all connected business mailboxes",
+              "Automatic Hostinger IMAP (993 SSL/TLS) and SMTP (465 SSL / 587 STARTTLS) setup",
+              "Real-time IMAP IDLE synchronization with polling fallback",
+              "Automatic OTP verification code detection with one-click copy",
+              "Automatic meeting and task extraction with deadlines and .ics calendar export",
+              "AES-256-GCM server-side credential encryption and HTTP-only CSRF-protected sessions",
+              "Installable mobile PWA with swipe gestures, long-press actions, Web Push, and OS Share Target"
+            ]
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "How can I connect all my professional business emails in one place?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Sign in to Apna Gmail, add your custom business domains (such as repzos.in or thescaleon.com), and connect each mailbox using only its email address and password. Apna Gmail auto-configures Hostinger IMAP (993 SSL/TLS) and SMTP (465 SSL/TLS with 587 STARTTLS fallback) and shows all messages together in Unified Inbox and All Mail."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Is Apna Gmail secure for Hostinger Business Email passwords?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. All IMAP and SMTP connections run exclusively on the backend server. Mailbox passwords are encrypted at rest with AES-256-GCM and are never returned to the browser, stored in localStorage, or exposed in frontend bundles. Sessions use HTTP-only cookies with CSRF protection and per-user data isolation."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does Apna Gmail work on iPhone and Android as an app?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Apna Gmail is an installable Progressive Web App (PWA) for Android, iPhone, iPad, and desktop. On Android Chrome, tap Install app (it also appears in the OS Share menu for sharing links, text, and files). On iPhone Safari, tap Share and then Add to Home Screen."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does Apna Gmail detect OTPs, meetings, and tasks automatically?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Incoming emails are scanned on the server to surface verification codes with a one-click Copy OTP button (hidden from notification previews by default), plus suggested meetings with dates/times/.ics export and suggested tasks with deadlines and priorities."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

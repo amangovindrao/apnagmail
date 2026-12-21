@@ -44,12 +44,12 @@ export function AuthScreen({ hasUsers, onAuthed }: { hasUsers: boolean; onAuthed
       <div className="auth-card">
         <div className="auth-brand-panel">
           <Logo size={44} />
-          <h1>Professional email, built for your business.</h1>
+          <h1>Connect all your professional emails in one place.</h1>
           <ul>
-            <li><Icon name="check" size={16} /> Connect Hostinger Business Email with just your email and password</li>
-            <li><Icon name="check" size={16} /> Real IMAP &amp; SMTP sync with instant new-mail delivery</li>
-            <li><Icon name="check" size={16} /> Automatic OTP detection, meeting and task suggestions</li>
-            <li><Icon name="check" size={16} /> Multiple accounts, unified inbox, installable app</li>
+            <li><Icon name="check" size={16} /> Connect Hostinger Business Email &amp; custom domain mailboxes with just email and password</li>
+            <li><Icon name="check" size={16} /> Real-time IMAP IDLE &amp; SMTP sync with unified inbox and All Mail</li>
+            <li><Icon name="check" size={16} /> Automatic OTP detection, meeting and task extraction</li>
+            <li><Icon name="check" size={16} /> Multiple business domains, share sheet &amp; installable mobile PWA</li>
           </ul>
           <div className="auth-secure"><Icon name="shield" size={16} /> Passwords are encrypted on your server and never sent to the browser.</div>
         </div>
@@ -59,24 +59,24 @@ export function AuthScreen({ hasUsers, onAuthed }: { hasUsers: boolean; onAuthed
           {mode === 'register' && (
             <label className="field">
               <span>Your name</span>
-              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" autoComplete="name" maxLength={120} />
+              <input id="auth-name" name="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" autoComplete="name" maxLength={120} />
             </label>
           )}
           <label className="field">
             <span>Email</span>
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" autoComplete="username" required />
+            <input id="auth-email" name="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" autoComplete="username" required />
           </label>
           <label className="field">
             <span>Password</span>
             <div className="pw-wrap">
-              <input type={showPw ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} placeholder={mode === 'register' ? 'At least 8 characters' : 'Password'} autoComplete={mode === 'register' ? 'new-password' : 'current-password'} required />
+              <input id="auth-password" name="password" type={showPw ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} placeholder={mode === 'register' ? 'At least 8 characters' : 'Password'} autoComplete={mode === 'register' ? 'new-password' : 'current-password'} required />
               <button type="button" className="pw-toggle" onClick={() => setShowPw((v) => !v)}>{showPw ? 'Hide' : 'Show'}</button>
             </div>
           </label>
           {mode === 'register' && (
             <label className="field">
               <span>Confirm password</span>
-              <input type={showPw ? 'text' : 'password'} value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder="Repeat the password" autoComplete="new-password" required />
+              <input id="auth-confirm" name="confirmPassword" type={showPw ? 'text' : 'password'} value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder="Repeat the password" autoComplete="new-password" required />
             </label>
           )}
           {error && <div className="form-error" role="alert"><Icon name="alert" size={16} /> {error}</div>}

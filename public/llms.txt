@@ -1,0 +1,23 @@
+# Apna Gmail
+
+> Connect all your professional emails in one place. A fast, secure, Gmail-inspired unified inbox built for Hostinger Business Email and custom-domain IMAP/SMTP accounts.
+
+URL: https://apnagmail.yashit.in/
+
+## What Apna Gmail Solves
+Businesses and founders who run multiple domains (for example `info@repzos.in`, `support@repzos.in`, `contact@thescaleon.com`, `admin@yashit.it`) often juggle separate webmail tabs. Apna Gmail brings every professional mailbox into one encrypted, real-time workspace with a familiar Gmail-style experience, mobile PWA installability, swipe gestures, and intelligent email automation.
+
+## Key Capabilities
+- **Automatic Hostinger Business Email Integration:** Enter only your email address (or pick a saved domain and type just the prefix) and mailbox password. Configures `imap.hostinger.com:993` (SSL/TLS) and `smtp.hostinger.com:465` (SSL/TLS, `587` STARTTLS fallback) automatically.
+- **Real-Time Sync:** Persistent server-side IMAP IDLE connections with 2-minute polling fallback, incremental UID synchronization, `Sent` backfill, and on-demand loading of older messages.
+- **Unified Inbox & All Mail:** Switch seamlessly between individual mailboxes and a unified view showing every connected business account together.
+- **Smart Website & Domain Management:** Save multiple domains, check Hostinger MX status, verify domain ownership separately via DNS TXT records, and generate mailbox addresses from prefixes.
+- **Automatic OTP Detection:** Identifies verification codes without false positives and shows a one-click Copy OTP button right in the inbox list (hidden in notification previews by default).
+- **Meeting & Task Intelligence:** Extracts meeting dates, times, links, and task deadlines without inventing missing details. Includes `.ics` calendar export, task snooze, priority controls, and reminders.
+- **Mobile PWA & OS Share Target:** Responsive across every iPhone and Android screen size, swipe right to archive, swipe left to trash, long-press quick actions, iOS Add to Home Screen guide, Web Push, and share text/links/files into Apna Gmail from other apps.
+- **Security First:** AES-256-GCM encryption for stored mailbox credentials, backend-only IMAP/SMTP, `scrypt` password hashing, HTTP-only `SameSite=Lax` cookies, CSRF protection, HTML email sanitization, external image blocking by default, and strict per-user data isolation.
+
+## Frequently Asked Questions
+- **Is Apna Gmail connected to Google's Gmail servers?** No. It is a standalone professional email client that connects directly to your real mail provider (such as Hostinger Business Email) over standard IMAP and SMTP.
+- **Are mailbox passwords exposed to the browser?** No. Passwords are encrypted server-side with AES-256-GCM and are never returned to frontend JavaScript, `localStorage`, or network responses.
+- **Can I connect multiple domains and accounts?** Yes. You can connect unlimited mailboxes across multiple domains under one login, each with its own signature, folders, sync status, and notification preferences.

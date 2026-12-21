@@ -1361,3 +1361,209 @@ input, select, textarea { border-radius: 14px; }
   .compose-overlay { padding: 0; }
   .compose-panel { width: 100%; height: 100dvh; border-radius: 0; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
 }
+
+/* ============================================================================
+   Scroll Fix (flex-shrink: 0 + min-height: 0) & Universal Mobile Responsiveness
+   ============================================================================ */
+.app, .main, .content, .workspace, .mail-panel, .reader {
+  min-height: 0;
+  min-width: 0;
+}
+.workspace {
+  overflow: hidden;
+}
+.mail-panel {
+  overflow: hidden;
+}
+.mail-list, .mail-grid, .reader-scroll, .page {
+  min-height: 0;
+  flex: 1 1 0%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+}
+/* CRITICAL: Prevent flexbox from shrinking/squishing cards instead of scrolling! */
+.mail-list > *, .swipe-slot, .mail-row {
+  flex: 0 0 auto !important;
+  flex-shrink: 0 !important;
+}
+.swipe-slot {
+  display: block;
+  width: 100%;
+  min-height: 62px;
+}
+.mail-row {
+  width: 100%;
+  touch-action: pan-y;
+}
+.load-more {
+  padding: 16px 12px 24px;
+}
+
+/* Smooth horizontal chips & responsive breakpoints for every iPhone & Android size */
+@media (max-width: 900px) {
+  .mail-list { padding: 8px 10px calc(104px + env(safe-area-inset-bottom)); gap: 8px; }
+  .mail-grid {
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    padding: 10px 10px calc(104px + env(safe-area-inset-bottom));
+    gap: 10px;
+  }
+  .page { padding: 14px 12px calc(104px + env(safe-area-inset-bottom)); }
+  .reader-scroll { padding: 12px 12px calc(32px + env(safe-area-inset-bottom)); }
+}
+
+@media (max-width: 480px) {
+  /* iPhone SE (320px/375px), iPhone 13/14/15/16 (390px), Pro Max (430px), small Androids */
+  .topbar { padding: 6px 8px; padding-top: max(6px, env(safe-area-inset-top)); min-height: 54px; gap: 5px; }
+  .topsearch { height: 38px; padding: 0 4px 0 10px; gap: 4px; }
+  .topsearch input { font-size: 14px !important; min-height: 34px; }
+  .topsearch input::placeholder { font-size: 12.5px; }
+  .list-head { padding: 10px 12px 4px; gap: 6px; }
+  .list-head h1 { font-size: 18px; }
+  .list-count { font-size: 11.5px; }
+  .quick-bar { padding: 5px 10px 7px; gap: 6px; }
+  .compact-chip { padding: 4px 10px; font-size: 11.5px; min-height: 30px; }
+  .sort-select { max-width: 114px; font-size: 11.5px; min-height: 30px; }
+  .mail-grid { grid-template-columns: 1fr; }
+  .mail-row { min-height: 66px; padding: 10px 11px; border-radius: 15px; }
+  .mail-row .row-subject { font-size: 13.5px; }
+  .mail-row .row-snippet { font-size: 12px; }
+  .mail-row .row-date { font-size: 10.5px; white-space: nowrap; }
+  .swipe-slot { min-height: 66px; border-radius: 15px; }
+  .task-kpi-grid { gap: 8px; }
+  .task-kpi { padding: 11px 12px; border-radius: 15px; }
+  .task-kpi .kpi-num { font-size: 20px; }
+  .item-card { padding: 11px 12px; border-radius: 16px; }
+  .settings-tabs { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; border-radius: 9999px; }
+  .settings-tabs::-webkit-scrollbar { display: none; }
+  .settings-tab { flex: 0 0 auto; white-space: nowrap; padding: 8px 12px; min-height: 40px; }
+  .hub-chips { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; max-width: 100%; padding-bottom: 2px; }
+  .hub-chips::-webkit-scrollbar { display: none; }
+  .hub-chip { flex: 0 0 auto; white-space: nowrap; }
+  .otp-grid, .contacts-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 360px) {
+  .brand-mark { width: 28px; height: 28px; }
+  .topbar-right { gap: 0; }
+  .icon-btn { width: 32px; height: 32px; }
+  .mail-row .row-line1 { flex-wrap: wrap; row-gap: 3px; }
+  .mail-row .row-subject { white-space: normal; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+  .sort-select { max-width: 96px; }
+}
+
+/* ============================================================================
+   Visual Polish Fixes (Opaque Frosted Popovers, Split-View Cards, Mobile Topbar)
+   ============================================================================ */
+/* 1) Popovers & Profile Menu: crisp 94% frosted surface so inbox text NEVER bleeds through */
+.popover, .profile-pop, .notif-pop, .modal, .compose-panel {
+  background: rgba(13, 18, 30, 0.95) !important;
+  backdrop-filter: blur(28px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(180%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 24px 64px rgba(0, 0, 0, 0.72) !important;
+}
+[data-theme='light'] .popover,
+[data-theme='light'] .profile-pop,
+[data-theme='light'] .notif-pop,
+[data-theme='light'] .modal,
+[data-theme='light'] .compose-panel {
+  background: rgba(255, 255, 255, 0.96) !important;
+  border: 1px solid rgba(14, 23, 38, 0.14) !important;
+  box-shadow: inset 0 1px 0 #ffffff, 0 20px 52px rgba(14, 23, 38, 0.22) !important;
+}
+.pop-backdrop {
+  background: rgba(4, 7, 14, 0.42);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+
+/* 2) Desktop Split-View (Reader open): clean 2-line Apple-Mail-style cards on left pane */
+.workspace.with-reader .mail-row {
+  grid-template-columns: 22px 26px minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  row-gap: 3px;
+  column-gap: 6px;
+  padding: 10px 12px;
+  min-height: 66px;
+  align-items: start;
+}
+.workspace.with-reader .mail-row .row-check { grid-column: 1; grid-row: 1; align-self: center; }
+.workspace.with-reader .mail-row .row-star { grid-column: 2; grid-row: 1; width: 24px; height: 24px; align-self: center; }
+.workspace.with-reader .mail-row .row-important { display: none; }
+.workspace.with-reader .mail-row .row-sender { grid-column: 3; grid-row: 1; font-size: 13px; font-weight: 650; align-self: center; }
+.workspace.with-reader .mail-row .row-side { grid-column: 4; grid-row: 1; align-self: center; gap: 4px; }
+.workspace.with-reader .mail-row .row-date { font-size: 11px; min-width: 0; }
+.workspace.with-reader .mail-row .row-acct { display: none; }
+.workspace.with-reader .mail-row .row-main { grid-column: 1 / -1; grid-row: 2; padding-left: 2px; }
+.workspace.with-reader .mail-row .row-quick { top: auto; bottom: 8px; transform: none; }
+
+/* 3) Mobile Topbar & Single-Line Toolbar (Bell + Profile ALWAYS visible on 320px-430px!) */
+@media (max-width: 900px) {
+  .topbar {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow: visible;
+    width: 100%;
+    max-width: 100vw;
+  }
+  .topsearch {
+    flex: 1 1 0%;
+    min-width: 0;
+    width: 0;
+  }
+  .topsearch input {
+    flex: 1 1 0%;
+    min-width: 0;
+    width: 100%;
+  }
+  .topbar-right {
+    flex: 0 0 auto;
+    margin-left: 2px;
+    gap: 2px;
+  }
+  .logo-btn { padding: 2px; flex: 0 0 auto; }
+  .menu-btn { flex: 0 0 auto; }
+  .mail-toolbar {
+    display: flex;
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 2px;
+    padding: 4px 10px 6px;
+  }
+  .mail-toolbar > * { flex: 0 0 auto; }
+  .mail-toolbar .toolbar-grow { flex: 1 0 8px; }
+  .view-toggle { flex: 0 0 auto; margin-left: 4px; }
+}
+
+/* Portal-mounted topbar popovers (immune to stacking context / GPU compositing glitches) */
+.popover-portal {
+  position: fixed !important;
+  top: max(62px, calc(env(safe-area-inset-top) + 56px)) !important;
+  right: 16px !important;
+  left: auto !important;
+  z-index: 9999 !important;
+  max-height: calc(100dvh - 80px);
+  overflow-y: auto;
+  background: #0f1522 !important;
+}
+[data-theme='light'] .popover-portal {
+  background: #ffffff !important;
+}
+.pop-backdrop {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 9998 !important;
+}
+@media (max-width: 900px) {
+  .popover-portal {
+    left: 12px !important;
+    right: 12px !important;
+    width: auto !important;
+    max-width: none !important;
+  }
+}

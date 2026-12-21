@@ -35,7 +35,7 @@
       "destination": "https://api.apnagmail.yashit.in/healthz"
     },
     {
-      "source": "/((?!api/|assets/|icons/|logo\\.svg|manifest\\.webmanifest|sw\\.js|healthz).*)",
+      "source": "/((?!api/|assets/|icons/|logo\\.svg|manifest\\.webmanifest|sw\\.js|robots\\.txt|sitemap\\.xml|llms\\.txt|healthz).*)",
       "destination": "/index.html"
     }
   ]

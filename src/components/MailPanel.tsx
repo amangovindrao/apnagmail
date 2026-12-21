@@ -86,11 +86,12 @@ export function MailPanel(props: Props) {
     if (!rec || !t) return;
     const dx = t.clientX - rec.x;
     const dy = t.clientY - rec.y;
-    if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
+    if (Math.abs(dx) > 8 || Math.abs(dy) > 8) {
       rec.moved = true;
       if (rec.timer) { clearTimeout(rec.timer); rec.timer = null; }
     }
-    if (Math.abs(dx) > Math.abs(dy) * 1.4 && Math.abs(dx) > 14) {
+    // Only engage horizontal swipe when gesture is clearly horizontal (preserves silky vertical scrolling).
+    if (Math.abs(dx) > 18 && Math.abs(dx) > Math.abs(dy) * 1.6) {
       const clamped = Math.max(-130, Math.min(130, dx));
       setSwipeState({ id: rec.id, dx: clamped });
     }
