@@ -11,4 +11,5 @@ data
 *.sqlite-shm
 vapid.json
 *.log
+*.local.md
 .freebuff
