@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Avatar, EmptyState, Icon, Spinner } from '../ui';
 import { cleanSnippet, formatRecipients, listDate, senderName } from '../lib/format';
 import type { Account, FolderInfo, Label, MailItem, SearchState, ViewState } from '../types';
@@ -62,22 +63,51 @@ export function MailPanel(props: Props) {
   const [cursor, setCursor] = useState(0);
   const [swipeState, setSwipeState] = useState<{ id: number; dx: number } | null>(null);
   const [actionSheet, setActionSheet] = useState<MailItem | null>(null);
+  const [ctxMenu, setCtxMenu] = useState<{ item: MailItem; x: number; y: number } | null>(null);
+  const [holdingId, setHoldingId] = useState<number | null>(null);
   const touchStartRef = useRef<{ id: number; x: number; y: number; moved: boolean; longPressed: boolean; timer: ReturnType<typeof setTimeout> | null } | null>(null);
   const selectAllRef = useRef<HTMLInputElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!ctxMenu && !actionSheet && !popover) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setCtxMenu(null);
+        setActionSheet(null);
+        setPopover(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [ctxMenu, actionSheet, popover]);
+
+  const openContextMenu = (e: React.MouseEvent, item: MailItem) => {
+    if (window.matchMedia('(pointer: coarse)').matches) {
+      e.preventDefault();
+      setActionSheet(item);
+      return;
+    }
+    e.preventDefault();
+    const x = Math.min(window.innerWidth - 230, Math.max(10, e.clientX));
+    const y = Math.min(window.innerHeight - 310, Math.max(10, e.clientY));
+    setCtxMenu({ item, x, y });
+  };
 
   const onRowTouchStart = (e: React.TouchEvent, item: MailItem) => {
     const t = e.touches[0];
     if (!t) return;
     if (touchStartRef.current?.timer) clearTimeout(touchStartRef.current.timer);
+    setHoldingId(item.id);
     const rec = { id: item.id, x: t.clientX, y: t.clientY, moved: false, longPressed: false, timer: null as ReturnType<typeof setTimeout> | null };
     rec.timer = setTimeout(() => {
       if (!rec.moved) {
         rec.longPressed = true;
+        setHoldingId(null);
         try { navigator.vibrate?.(18); } catch { /* ignore */ }
         setActionSheet(item);
       }
-    }, 480);
+    }, 450);
     touchStartRef.current = rec;
   };
   const onRowTouchMove = (e: React.TouchEvent) => {
@@ -88,6 +118,7 @@ export function MailPanel(props: Props) {
     const dy = t.clientY - rec.y;
     if (Math.abs(dx) > 8 || Math.abs(dy) > 8) {
       rec.moved = true;
+      setHoldingId(null);
       if (rec.timer) { clearTimeout(rec.timer); rec.timer = null; }
     }
     // Only engage horizontal swipe when gesture is clearly horizontal (preserves silky vertical scrolling).
@@ -99,6 +130,7 @@ export function MailPanel(props: Props) {
   const onRowTouchEnd = (item: MailItem) => {
     const rec = touchStartRef.current;
     if (rec?.timer) clearTimeout(rec.timer);
+    setHoldingId(null);
     const dx = swipeState?.id === item.id ? swipeState.dx : 0;
     setSwipeState(null);
     if (dx > 78) {
@@ -196,62 +228,17 @@ export function MailPanel(props: Props) {
         {view.name === 'category' && <span className="badge">Smart category</span>}
         {props.accountFilter !== 'all' && <span className="badge">{accounts.find((a) => a.id === props.accountFilter)?.email}</span>}
         <span className="muted list-count">{total > 0 ? `${messages.length} of ${total}` : ''}</span>
-      </div>
-
-      <div className="quick-bar" role="region" aria-label="Category, filter and sort controls">
-        <div className="quick-chips">
-          {view.name !== 'category' && ([
-            ['', 'All'],
-            ['primary', 'Primary'],
-            ['work', 'Work'],
-            ['finance', 'Finance'],
-            ['updates', 'Updates'],
-            ['promotions', 'Promos'],
-            ['social', 'Social'],
-            ['otp', 'OTP'],
-          ] as [string, string][]).map(([val, label]) => (
-            <button
-              key={val || 'all'}
-              type="button"
-              className={`hub-chip compact-chip ${(search.category || '') === val ? 'active' : ''}`}
-              onClick={() => props.onSearchChange({ category: val })}
-            >
-              {label}
-            </button>
-          ))}
-          <button
-            type="button"
-            className={`hub-chip compact-chip ${search.unread === '1' ? 'active' : ''}`}
-            onClick={() => props.onSearchChange({ unread: search.unread === '1' ? '' : '1' })}
-          >
-            Unread
-          </button>
-          <button
-            type="button"
-            className={`hub-chip compact-chip ${search.starred ? 'active' : ''}`}
-            onClick={() => props.onSearchChange({ starred: !search.starred })}
-          >
-            Starred
-          </button>
-          <button
-            type="button"
-            className={`hub-chip compact-chip ${search.hasAttachment ? 'active' : ''}`}
-            onClick={() => props.onSearchChange({ hasAttachment: !search.hasAttachment })}
-          >
-            Attachments
-          </button>
-        </div>
         <select
           className="sort-select"
           aria-label="Sort emails"
           value={search.sort || 'newest'}
           onChange={(e) => props.onSearchChange({ sort: e.target.value as any })}
         >
-          <option value="newest">Sort: Newest</option>
-          <option value="oldest">Sort: Oldest</option>
-          <option value="unread">Sort: Unread first</option>
-          <option value="sender">Sort: Sender A–Z</option>
-          <option value="largest">Sort: Largest</option>
+          <option value="newest">Newest</option>
+          <option value="oldest">Oldest</option>
+          <option value="unread">Unread first</option>
+          <option value="sender">Sender A–Z</option>
+          <option value="largest">Largest</option>
         </select>
       </div>
 
@@ -453,7 +440,7 @@ export function MailPanel(props: Props) {
             const isSel = selected.has(m.id);
             const unread = m.thread_unread > 0 || (!m.is_read && m.thread_count <= 1);
             return (
-              <article key={m.id} className={`mail-card ${unread ? 'unread' : ''} ${isSel ? 'selected' : ''} ${activeThreadId === m.thread_id ? 'active' : ''}`} onClick={() => props.onOpen(m)} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') props.onOpen(m); }}>
+              <article key={m.id} className={`mail-card ${unread ? 'unread' : ''} ${isSel ? 'selected' : ''} ${activeThreadId === m.thread_id ? 'active' : ''} ${holdingId === m.id ? 'holding' : ''}`} onClick={() => props.onOpen(m)} onContextMenu={(e) => openContextMenu(e, m)} onTouchStart={(e) => onRowTouchStart(e, m)} onTouchMove={onRowTouchMove} onTouchEnd={() => onRowTouchEnd(m)} onTouchCancel={() => { if (touchStartRef.current?.timer) clearTimeout(touchStartRef.current.timer); setHoldingId(null); setSwipeState(null); }} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') props.onOpen(m); }}>
                 <div className="mail-card-top">
                   <label className="checkbox-line row-check" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={isSel} onChange={() => toggleSelect(m.id)} aria-label={`Select ${m.subject}`} /></label>
                   <Avatar name={m.from_name} email={m.from_email} size={32} />
@@ -500,12 +487,12 @@ export function MailPanel(props: Props) {
                 <div
                   role="listitem"
                   style={sdx !== 0 ? { transform: `translateX(${sdx}px)`, transition: 'none' } : undefined}
-                  className={`mail-row ${unread ? 'unread' : ''} ${isSel ? 'selected' : ''} ${idx === cursor ? 'cursor' : ''} ${activeThreadId === m.thread_id ? 'active' : ''}`}
+                  className={`mail-row ${unread ? 'unread' : ''} ${isSel ? 'selected' : ''} ${idx === cursor ? 'cursor' : ''} ${activeThreadId === m.thread_id ? 'active' : ''} ${holdingId === m.id ? 'holding' : ''}`}
                   onTouchStart={(e) => onRowTouchStart(e, m)}
                   onTouchMove={onRowTouchMove}
                   onTouchEnd={() => onRowTouchEnd(m)}
-                  onTouchCancel={() => { if (touchStartRef.current?.timer) clearTimeout(touchStartRef.current.timer); setSwipeState(null); }}
-                  onContextMenu={(e) => { if (window.matchMedia('(pointer: coarse)').matches) { e.preventDefault(); setActionSheet(m); } }}
+                  onTouchCancel={() => { if (touchStartRef.current?.timer) clearTimeout(touchStartRef.current.timer); setHoldingId(null); setSwipeState(null); }}
+                  onContextMenu={(e) => openContextMenu(e, m)}
                   onClick={() => {
                     if (touchStartRef.current?.longPressed) return;
                     setCursor(idx);
@@ -590,7 +577,7 @@ export function MailPanel(props: Props) {
         </div>
       )}
 
-      {actionSheet && (
+      {actionSheet && createPortal(
         <div className="sheet-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) setActionSheet(null); }}>
           <div className="action-sheet" role="dialog" aria-label="Email quick actions">
             <div className="sheet-head">
@@ -610,7 +597,27 @@ export function MailPanel(props: Props) {
               <button className="pop-item danger" onClick={() => { props.onAction([actionSheet.id], 'trash'); props.onToast('Moved to Trash'); setActionSheet(null); }}><Icon name="trash" size={17} /> Move to Trash</button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
+      )}
+
+      {ctxMenu && createPortal(
+        <>
+          <div className="ctx-backdrop" onClick={() => setCtxMenu(null)} onContextMenu={(e) => { e.preventDefault(); setCtxMenu(null); }} />
+          <div className="popover ctx-menu" style={{ left: ctxMenu.x, top: ctxMenu.y }} role="menu" aria-label="Email options">
+            <button className="pop-item" onClick={() => { props.onOpen(ctxMenu.item); setCtxMenu(null); }}><Icon name="envelopeOpen" size={15} /> Open email</button>
+            <button className="pop-item" onClick={() => { toggleSelect(ctxMenu.item.id); setCtxMenu(null); }}><Icon name="check" size={15} /> {selected.has(ctxMenu.item.id) ? 'Deselect' : 'Select'}</button>
+            <div className="pop-sep" />
+            <button className="pop-item" onClick={() => { props.onAction([ctxMenu.item.id], ctxMenu.item.is_read ? 'unread' : 'read'); setCtxMenu(null); }}><Icon name={ctxMenu.item.is_read ? 'envelope' : 'envelopeOpen'} size={15} /> {ctxMenu.item.is_read ? 'Mark as unread' : 'Mark as read'}</button>
+            <button className="pop-item" onClick={() => { props.onAction([ctxMenu.item.id], ctxMenu.item.is_starred ? 'unstar' : 'star'); setCtxMenu(null); }}><Icon name={ctxMenu.item.is_starred ? 'starFilled' : 'star'} size={15} /> {ctxMenu.item.is_starred ? 'Remove star' : 'Star'}</button>
+            <button className="pop-item" onClick={() => { props.onAction([ctxMenu.item.id], ctxMenu.item.is_important ? 'unimportant' : 'important'); setCtxMenu(null); }}><Icon name="tag" size={15} /> {ctxMenu.item.is_important ? 'Not important' : 'Mark important'}</button>
+            <div className="pop-sep" />
+            <button className="pop-item" onClick={() => { props.onAction([ctxMenu.item.id], 'archive'); props.onToast('Archived'); setCtxMenu(null); }}><Icon name="archive" size={15} /> Archive</button>
+            <button className="pop-item" onClick={() => { props.onAction([ctxMenu.item.id], 'spam'); props.onToast('Reported as spam'); setCtxMenu(null); }}><Icon name="alert" size={15} /> Report spam</button>
+            <button className="pop-item danger" onClick={() => { props.onAction([ctxMenu.item.id], 'trash'); props.onToast('Moved to Trash'); setCtxMenu(null); }}><Icon name="trash" size={15} /> Delete</button>
+          </div>
+        </>,
+        document.body
       )}
     </section>
   );
