@@ -403,7 +403,11 @@ export function MailPanel(props: Props) {
                 </span>
                 <span className="row-side">
                   {m.has_attachments ? <Icon name="paperclip" size={15} className="muted" /> : null}
-                  <span className="row-acct" title={m.account_email}><span className="acct-dot" style={{ background: m.account_color }} /></span>
+                  {view.name === 'all' && accounts.length > 1 ? (
+                    <span className="acct-pill row-acct-pill" title={m.account_email}><span className="acct-dot" style={{ background: m.account_color }} />{m.account_email.split('@')[0]}</span>
+                  ) : (
+                    <span className="row-acct" title={m.account_email}><span className="acct-dot" style={{ background: m.account_color }} /></span>
+                  )}
                   <span className="row-date">{listDate(m.date)}</span>
                 </span>
                 <span className="row-quick" onClick={(e) => e.stopPropagation()}>

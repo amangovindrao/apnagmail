@@ -294,7 +294,7 @@ export default function App() {
       const resolved = theme === 'dark' || (theme === 'system' && mq.matches) ? 'dark' : 'light';
       document.documentElement.dataset.theme = resolved;
       const meta = document.querySelector('meta[name="theme-color"]');
-      if (meta) meta.setAttribute('content', resolved === 'dark' ? '#0f1420' : '#1f5eff');
+      if (meta) meta.setAttribute('content', resolved === 'dark' ? '#080a0f' : '#1a73e8');
     };
     apply();
     if (theme === 'system') {
@@ -313,6 +313,7 @@ export default function App() {
     let title = extra.title;
     if (!title && name === 'label' && extra.param) title = labels.find((l) => String(l.id) === String(extra.param))?.name;
     if (!title && name === 'category' && extra.param) title = CATEGORIES.find((c) => c.id === extra.param)?.label;
+    if (name === 'all' && !extra.title) setAccountFilter('all');
     setView({ name, ...(extra.param !== undefined ? { param: extra.param } : {}), ...(title ? { title } : {}) });
     setSearch(EMPTY_SEARCH);
     setQInput('');
@@ -707,13 +708,14 @@ export default function App() {
   const navItems2: { name: string; label: string; icon: IconName; count?: number }[] = [
     { name: 'drafts', label: 'Drafts', icon: 'file', count: counts?.drafts },
     { name: 'scheduled', label: 'Scheduled', icon: 'schedule', count: counts?.scheduled },
-    { name: 'all', label: 'All Mail / Archive', icon: 'mail' },
+    { name: 'all', label: 'All Mail', icon: 'mail', count: counts?.allMail },
     { name: 'spam', label: 'Spam', icon: 'alert', count: counts?.spam },
     { name: 'trash', label: 'Trash', icon: 'trash' },
   ];
 
   return (
     <div className="app">
+      <div className="ambient-orbs" aria-hidden="true"><span className="ambient-orb orb-a" /><span className="ambient-orb orb-b" /></div>
       {navOpen && <div className="nav-backdrop" onClick={() => setNavOpen(false)} />}
       <aside className={`sidebar ${navOpen ? 'open' : ''}`}>
         <button className="btn btn-primary compose-btn" onClick={() => { setNavOpen(false); openCompose(); }}>

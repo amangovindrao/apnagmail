@@ -84,10 +84,10 @@ export function Logo({ size = 34, withText = true }: { size?: number; withText?:
   return (
     <span className="brand">
       <svg width={size} height={size} viewBox="0 0 512 512" aria-hidden="true" className="brand-mark">
-        <rect width="512" height="512" rx="112" fill="#1f5eff" />
+        <rect width="512" height="512" rx="112" fill="#1a73e8" />
         <rect x="92" y="150" width="328" height="214" rx="34" fill="#ffffff" />
-        <path d="M120 182 L256 296 L392 182" fill="none" stroke="#1f5eff" strokeWidth="34" strokeLinecap="round" strokeLinejoin="round" />
-        <path d="M204 252 H308" stroke="#1f5eff" strokeWidth="34" strokeLinecap="round" />
+        <path d="M120 182 L256 296 L392 182" fill="none" stroke="#1a73e8" strokeWidth="34" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M204 252 H308" stroke="#1a73e8" strokeWidth="34" strokeLinecap="round" />
       </svg>
       {withText && (
         <span className="brand-text">

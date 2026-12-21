@@ -1,5 +1,5 @@
 {
-  "name": "Apna Gmail — Professional Email",
+  "name": "Apna Gmail",
   "short_name": "Apna Gmail",
   "description": "A fast, professional email client for your Hostinger business mailboxes and other IMAP/SMTP accounts.",
   "id": "/",
@@ -8,8 +8,8 @@
   "display": "standalone",
   "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
   "orientation": "any",
-  "background_color": "#ffffff",
-  "theme_color": "#1f5eff",
+  "background_color": "#080a0f",
+  "theme_color": "#1a73e8",
   "categories": ["business", "productivity", "communication"],
   "icons": [
     { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
