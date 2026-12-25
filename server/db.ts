@@ -344,5 +344,13 @@ try {
 } catch {
   /* ignore if table does not exist yet */
 }
+try {
+  const mcols = all<{ name: string }>('PRAGMA table_info(messages)');
+  if (!mcols.some((c) => c.name === 'summary_json')) {
+    db.exec('ALTER TABLE messages ADD COLUMN summary_json TEXT');
+  }
+} catch {
+  /* ignore if table does not exist yet */
+}
 
 export const nowIso = () => new Date().toISOString();

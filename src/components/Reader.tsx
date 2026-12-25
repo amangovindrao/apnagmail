@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api, errorMessage } from '../api';
 import { Avatar, Icon, Modal, Spinner } from '../ui';
 import { copyText, cleanSnippet, escapeHtml, formatSize, fullDateTime, senderName } from '../lib/format';
-import type { Address, Attachment, FolderInfo, Label, Settings, ThreadMessage } from '../types';
+import type { Address, Attachment, EmailSummary, FolderInfo, Label, Settings, ThreadMessage } from '../types';
 
 interface ReaderProps {
   thread: { threadId: string; accountId: number; messages: ThreadMessage[] };
@@ -48,7 +48,67 @@ export function Reader({ thread, settings, labels, folders, onClose, onAction, o
   const [previewText, setPreviewText] = useState<string>('');
   const [previewLoading, setPreviewLoading] = useState(false);
   const [shownRemoteIds, setShownRemoteIds] = useState<Set<number>>(new Set());
+  const [summaries, setSummaries] = useState<Record<number, EmailSummary>>({});
+  const [summaryOpen, setSummaryOpen] = useState<Set<number>>(new Set());
+  const [summarizingId, setSummarizingId] = useState<number | null>(null);
+  const [copiedSummaryId, setCopiedSummaryId] = useState<number | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const preloaded: Record<number, EmailSummary> = {};
+    for (const m of thread.messages) {
+      if (m.summary?.tldr) preloaded[m.id] = m.summary;
+    }
+    setSummaries(preloaded);
+    setSummaryOpen(new Set());
+    setSummarizingId(null);
+  }, [thread.threadId]);
+
+  const TONE_LABELS: Record<EmailSummary['tone'], string> = {
+    action: 'Action needed',
+    meeting: 'Meeting',
+    otp: 'Security code',
+    finance: 'Finance',
+    update: 'Update',
+    promo: 'Promotion',
+    info: 'Summary',
+  };
+
+  async function requestSummary(m: ThreadMessage, force = false) {
+    if (!force && summaries[m.id]) {
+      setSummaryOpen((prev) => {
+        const next = new Set(prev);
+        if (next.has(m.id)) next.delete(m.id); else next.add(m.id);
+        return next;
+      });
+      return;
+    }
+    setSummaryOpen((prev) => new Set(prev).add(m.id));
+    setSummarizingId(m.id);
+    try {
+      const res = await api<{ summary: EmailSummary }>('/api/mail/summarize', {
+        body: { messageId: m.id, force },
+      });
+      setSummaries((prev) => ({ ...prev, [m.id]: res.summary }));
+      onReplaceMessage({ ...m, summary: res.summary });
+    } catch (e) {
+      toast(errorMessage(e));
+      setSummaryOpen((prev) => { const n = new Set(prev); n.delete(m.id); return n; });
+    } finally {
+      setSummarizingId((cur) => (cur === m.id ? null : cur));
+    }
+  }
+
+  async function copySummary(m: ThreadMessage) {
+    const s = summaries[m.id];
+    if (!s) return;
+    const text = `Summary: ${s.tldr}\n${s.bullets.map((b) => `• ${b}`).join('\n')}`;
+    if (await copyText(text)) {
+      setCopiedSummaryId(m.id);
+      toast('Summary copied');
+      setTimeout(() => setCopiedSummaryId((c) => (c === m.id ? null : c)), 1800);
+    }
+  }
 
   /** Blocks external http(s) images in untrusted email HTML unless allowed globally or per message. */
   function prepareEmailHtml(rawHtml: string, msgId: number): { html: string; blockedCount: number } {
@@ -265,6 +325,16 @@ export function Reader({ thread, settings, labels, folders, onClose, onAction, o
                 </div>
                 <div className="msg-head-right">
                   <span className="tiny muted msg-date">{fullDateTime(m.date)}</span>
+                  <button
+                    type="button"
+                    className={`summary-btn ${summaryOpen.has(m.id) ? 'active' : ''}`}
+                    title="Summarize this email into short bullet points"
+                    aria-label="Summarize email"
+                    onClick={(e) => { e.stopPropagation(); if (!isOpen) setExpanded((prev) => new Set(prev).add(m.id)); void requestSummary(m); }}
+                  >
+                    <Icon name="sparkles" size={14} />
+                    <span>{summaryOpen.has(m.id) ? 'Summary' : 'Summarize'}</span>
+                  </button>
                   <button type="button" className="icon-btn" title={m.is_starred ? 'Remove star' : 'Star'} aria-label="Toggle star" onClick={(e) => { e.stopPropagation(); void onAction([m.id], m.is_starred ? 'unstar' : 'star').catch((err) => toast(errorMessage(err))); }}>
                     <Icon name={m.is_starred ? 'starFilled' : 'star'} size={18} className={m.is_starred ? 'star-on' : ''} />
                   </button>
@@ -275,6 +345,51 @@ export function Reader({ thread, settings, labels, folders, onClose, onAction, o
               </div>
               {isOpen && (
                 <div className="msg-content">
+                  {summaryOpen.has(m.id) && (
+                    <div className="summary-card" role="region" aria-label="Email summary">
+                      <div className="summary-card-head">
+                        <div className="summary-title-row">
+                          <span className="summary-spark"><Icon name="sparkles" size={14} /></span>
+                          <strong>{summaries[m.id] ? TONE_LABELS[summaries[m.id].tone] : 'Summarizing email…'}</strong>
+                          {summaries[m.id] && (
+                            <>
+                              <span className="summary-meta-pill">{summaries[m.id].source === 'ai' ? 'AI' : 'Smart'}</span>
+                              <span className="tiny muted">{summaries[m.id].readingTime}</span>
+                            </>
+                          )}
+                        </div>
+                        <div className="summary-actions">
+                          {summaries[m.id] && (
+                            <>
+                              <button type="button" className="icon-btn tiny-btn" title="Copy summary" aria-label="Copy summary" onClick={() => void copySummary(m)}>
+                                <Icon name={copiedSummaryId === m.id ? 'check' : 'copy'} size={14} />
+                              </button>
+                              <button type="button" className="icon-btn tiny-btn" title="Regenerate summary" aria-label="Regenerate summary" disabled={summarizingId === m.id} onClick={() => void requestSummary(m, true)}>
+                                <Icon name="refresh" size={14} />
+                              </button>
+                            </>
+                          )}
+                          <button type="button" className="icon-btn tiny-btn" title="Hide summary" aria-label="Hide summary" onClick={() => setSummaryOpen((prev) => { const n = new Set(prev); n.delete(m.id); return n; })}>
+                            <Icon name="close" size={14} />
+                          </button>
+                        </div>
+                      </div>
+                      {summarizingId === m.id ? (
+                        <div className="summary-skel">
+                          <span className="skel skel-line w85" />
+                          <span className="skel skel-line w60" />
+                          <span className="skel skel-line w75" />
+                        </div>
+                      ) : summaries[m.id] ? (
+                        <>
+                          <p className="summary-tldr">{summaries[m.id].tldr}</p>
+                          <ul className="summary-bullets">
+                            {summaries[m.id].bullets.map((b, bi) => <li key={bi}>{b}</li>)}
+                          </ul>
+                        </>
+                      ) : null}
+                    </div>
+                  )}
                   {m.otp_code && settings.otpPreviews && (
                     <div className="otp-banner">
                       <Icon name="key" size={16} />

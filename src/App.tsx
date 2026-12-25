@@ -7,6 +7,7 @@ import { ConnectAccount } from './components/ConnectAccount';
 import { Compose, type ComposeInitial } from './components/Compose';
 import { MailPanel } from './components/MailPanel';
 import { Reader } from './components/Reader';
+import { MailLoader, SentCelebration, SplashScreen, type SentEvent } from './components/Animations';
 import { ContactsView, DraftsView, ImportantHub, MeetingsView, OtpView, ScheduledView, TasksView } from './views/OrganizeViews';
 import { SettingsView } from './views/SettingsView';
 import { EMPTY_SEARCH, type Account, type Address, type AppNotification, type Label, type LocalDraft, type MailItem, type MailListResponse, type SearchState, type Settings, type Summary, type ThreadMessage, type ThreadResponse, type User, type ViewState } from './types';
@@ -88,6 +89,7 @@ export default function App() {
   const [booting, setBooting] = useState(true);
   const [hasUsers, setHasUsers] = useState(false);
   const [me, setMe] = useState<Me | null>(null);
+  const [sentEvent, setSentEvent] = useState<SentEvent | null>(null);
   const meRef = useRef<Me | null>(null);
   meRef.current = me;
 
@@ -591,9 +593,13 @@ export default function App() {
 
   const onComposeSent = useCallback((result: any, wasScheduled: boolean) => {
     setCompose(null);
-    if (wasScheduled) toast(`Email scheduled for ${fullDateTime(result.sendAt)}`, 'success');
-    else if (result.rejected?.length) toast(`Sent, but these recipients were rejected: ${result.rejected.join(', ')}`, 'error');
-    else toast('Message sent', 'success');
+    if (wasScheduled) {
+      setSentEvent({ id: Date.now(), title: 'Email scheduled!', subtitle: `Sending ${fullDateTime(result.sendAt)}`, scheduled: true });
+    } else if (result.rejected?.length) {
+      toast(`Sent, but these recipients were rejected: ${result.rejected.join(', ')}`, 'error');
+    } else {
+      setSentEvent({ id: Date.now(), title: 'Email sent!', subtitle: 'Delivered via your mailbox' });
+    }
     setRefreshTick((t) => t + 1);
     void loadSummary();
     void loadList({ silent: true });
@@ -720,16 +726,16 @@ export default function App() {
 
   // ---------- render ----------
   if (booting) {
-    return (
-      <div className="boot-screen">
-        <Logo size={52} />
-        <Spinner size={22} />
-      </div>
-    );
+    return <SplashScreen ready={false} />;
   }
 
   if (!me || !settings) {
-    return <AuthScreen hasUsers={hasUsers} onAuthed={(data) => setMe({ user: data.user, settings: data.settings })} />;
+    return (
+      <>
+        <SplashScreen ready />
+        <AuthScreen hasUsers={hasUsers} onAuthed={(data) => setMe({ user: data.user, settings: data.settings })} />
+      </>
+    );
   }
 
   const onConnected = (account: Account) => {
@@ -1004,10 +1010,11 @@ export default function App() {
                 onFetchOlder={async (accountId, folderPath) => {
                   try {
                     const r = await api<{ loaded: number }>('/api/mail/older', { body: { accountId, folderPath, limit: 100 } });
-                    await reloadAll(true);
-                    toast(r.loaded > 0 ? `Loaded ${r.loaded} older emails from server` : 'No older emails left on server');
+                    if (r.loaded > 0) await reloadAll(true);
+                    return r.loaded;
                   } catch (e) {
                     toast(errorMessage(e), 'error');
+                    return 0;
                   }
                 }}
                 onRefresh={() => void loadList()}
@@ -1030,7 +1037,7 @@ export default function App() {
                   toast={toast}
                 />
               ) : threadLoading ? (
-                <div className="reader-loading"><Spinner size={22} /></div>
+                <div className="reader-loading"><MailLoader label="Opening conversation…" /></div>
               ) : null}
             </div>
           ) : view.name === 'otp' ? (
@@ -1169,6 +1176,8 @@ export default function App() {
           </div>
         ))}
       </div>
+      <SplashScreen ready />
+      <SentCelebration event={sentEvent} onDone={() => setSentEvent(null)} />
     </div>
   );
 }

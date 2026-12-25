@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Avatar, EmptyState, Icon, Spinner } from '../ui';
+import { MailLoader } from './Animations';
 import { cleanSnippet, formatRecipients, listDate, senderName } from '../lib/format';
 import type { Account, FolderInfo, Label, MailItem, SearchState, ViewState } from '../types';
 
@@ -31,7 +32,7 @@ interface Props {
   onToggleLabel: (ids: number[], labelId: number, add: boolean) => void;
   onCreateLabel: (name: string) => Promise<void>;
   onLoadMore: () => void;
-  onFetchOlder?: (accountId: number, folderPath: string) => Promise<void>;
+  onFetchOlder?: (accountId: number, folderPath: string) => Promise<number | void>;
   onRefresh: () => void;
   onCopyOtp: (item: MailItem) => void;
   onAddAccount: () => void;
@@ -61,13 +62,29 @@ export function MailPanel(props: Props) {
   const [newLabel, setNewLabel] = useState('');
   const [fetchingOlder, setFetchingOlder] = useState(false);
   const [cursor, setCursor] = useState(0);
-  const [swipeState, setSwipeState] = useState<{ id: number; dx: number } | null>(null);
   const [actionSheet, setActionSheet] = useState<MailItem | null>(null);
   const [ctxMenu, setCtxMenu] = useState<{ item: MailItem; x: number; y: number } | null>(null);
   const [holdingId, setHoldingId] = useState<number | null>(null);
-  const touchStartRef = useRef<{ id: number; x: number; y: number; moved: boolean; longPressed: boolean; timer: ReturnType<typeof setTimeout> | null } | null>(null);
   const selectAllRef = useRef<HTMLInputElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
+  const listScrollRef = useRef<HTMLDivElement>(null);
+  const gridScrollRef = useRef<HTMLDivElement>(null);
+  const triedOlderKeysRef = useRef<Set<string>>(new Set());
+  const fetchingOlderRef = useRef(false);
+  const rowRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const bgArchiveRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const bgTrashRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const gestureRef = useRef<{
+    id: number;
+    item: MailItem;
+    x: number;
+    y: number;
+    dx: number;
+    mode: 'pending' | 'swipe' | 'scroll';
+    longPressed: boolean;
+    swiped: boolean;
+    timer: ReturnType<typeof setTimeout> | null;
+  } | null>(null);
 
   useEffect(() => {
     if (!ctxMenu && !actionSheet && !popover) return;
@@ -94,55 +111,151 @@ export function MailPanel(props: Props) {
     setCtxMenu({ item, x, y });
   };
 
+  // Native non-passive touchmove so iOS Safari / WebKit PWA renders silky 60-120fps slide right/left animations.
+  useEffect(() => {
+    const el = listScrollRef.current;
+    if (!el) return;
+    const onMove = (e: TouchEvent) => {
+      const g = gestureRef.current;
+      const t = e.touches[0];
+      if (!g || !t) return;
+      const dx = t.clientX - g.x;
+      const dy = t.clientY - g.y;
+      if (g.mode === 'pending') {
+        if (Math.abs(dx) > 8 || Math.abs(dy) > 8) {
+          if (g.timer) { clearTimeout(g.timer); g.timer = null; }
+          setHoldingId(null);
+          if (Math.abs(dx) > Math.abs(dy) * 1.15 && Math.abs(dx) > 8) {
+            g.mode = 'swipe';
+          } else if (Math.abs(dy) > 8) {
+            g.mode = 'scroll';
+            return;
+          }
+        } else {
+          return;
+        }
+      }
+      if (g.mode !== 'swipe') return;
+      e.preventDefault(); // Lock horizontal swipe so iOS PWA doesn't cancel or bounce-scroll!
+      // Rubber-band resistance past ±110px
+      const raw = dx;
+      const clamped = Math.abs(raw) <= 115 ? raw : Math.sign(raw) * (115 + (Math.abs(raw) - 115) * 0.28);
+      g.dx = clamped;
+      g.swiped = true;
+      const row = rowRefs.current.get(g.id);
+      const arch = bgArchiveRefs.current.get(g.id);
+      const trash = bgTrashRefs.current.get(g.id);
+      if (row) {
+        row.style.transition = 'none';
+        row.style.transform = `translate3d(${clamped}px, 0, 0)`;
+      }
+      const progress = Math.min(1, Math.abs(clamped) / 76);
+      const past = Math.abs(clamped) >= 76;
+      if (arch) {
+        arch.style.opacity = clamped > 4 ? String(Math.max(0.18, progress)) : '0';
+        arch.classList.toggle('ready', clamped >= 76);
+      }
+      if (trash) {
+        trash.style.opacity = clamped < -4 ? String(Math.max(0.18, progress)) : '0';
+        trash.classList.toggle('ready', clamped <= -76);
+      }
+      if (past && !(row as any)?.dataset?.buzzed) {
+        if (row) (row as any).dataset.buzzed = '1';
+        try { navigator.vibrate?.(10); } catch { /* ignore */ }
+      } else if (!past && row && (row as any)?.dataset?.buzzed) {
+        delete (row as any).dataset.buzzed;
+      }
+    };
+    el.addEventListener('touchmove', onMove, { passive: false });
+    return () => el.removeEventListener('touchmove', onMove);
+  }, [messages.length, viewMode]);
+
+  const resetRowVisual = (id: number, animate = true) => {
+    const row = rowRefs.current.get(id);
+    const arch = bgArchiveRefs.current.get(id);
+    const trash = bgTrashRefs.current.get(id);
+    if (row) {
+      delete (row as any).dataset?.buzzed;
+      row.style.transition = animate ? 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease' : 'none';
+      row.style.transform = 'translate3d(0, 0, 0)';
+      row.style.opacity = '1';
+    }
+    if (arch) { arch.style.opacity = '0'; arch.classList.remove('ready'); }
+    if (trash) { trash.style.opacity = '0'; trash.classList.remove('ready'); }
+  };
+
   const onRowTouchStart = (e: React.TouchEvent, item: MailItem) => {
     const t = e.touches[0];
     if (!t) return;
-    if (touchStartRef.current?.timer) clearTimeout(touchStartRef.current.timer);
+    if (gestureRef.current?.timer) clearTimeout(gestureRef.current.timer);
     setHoldingId(item.id);
-    const rec = { id: item.id, x: t.clientX, y: t.clientY, moved: false, longPressed: false, timer: null as ReturnType<typeof setTimeout> | null };
+    const rec = {
+      id: item.id,
+      item,
+      x: t.clientX,
+      y: t.clientY,
+      dx: 0,
+      mode: 'pending' as const,
+      longPressed: false,
+      swiped: false,
+      timer: null as ReturnType<typeof setTimeout> | null,
+    };
     rec.timer = setTimeout(() => {
-      if (!rec.moved) {
+      if (rec.mode === 'pending') {
         rec.longPressed = true;
         setHoldingId(null);
         try { navigator.vibrate?.(18); } catch { /* ignore */ }
         setActionSheet(item);
       }
-    }, 450);
-    touchStartRef.current = rec;
-  };
-  const onRowTouchMove = (e: React.TouchEvent) => {
-    const rec = touchStartRef.current;
-    const t = e.touches[0];
-    if (!rec || !t) return;
-    const dx = t.clientX - rec.x;
-    const dy = t.clientY - rec.y;
-    if (Math.abs(dx) > 8 || Math.abs(dy) > 8) {
-      rec.moved = true;
-      setHoldingId(null);
-      if (rec.timer) { clearTimeout(rec.timer); rec.timer = null; }
-    }
-    // Only engage horizontal swipe when gesture is clearly horizontal (preserves silky vertical scrolling).
-    if (Math.abs(dx) > 18 && Math.abs(dx) > Math.abs(dy) * 1.6) {
-      const clamped = Math.max(-130, Math.min(130, dx));
-      setSwipeState({ id: rec.id, dx: clamped });
-    }
+    }, 440);
+    gestureRef.current = rec;
   };
   const onRowTouchEnd = (item: MailItem) => {
-    const rec = touchStartRef.current;
+    const rec = gestureRef.current;
+    if (!rec || rec.id !== item.id) return;
+    if (rec.timer) { clearTimeout(rec.timer); rec.timer = null; }
+    setHoldingId(null);
+    const dx = rec.dx;
+    if (rec.mode === 'swipe' && Math.abs(dx) >= 76) {
+      const action = dx > 0 ? 'archive' : 'trash';
+      const row = rowRefs.current.get(item.id);
+      if (row) {
+        row.style.transition = 'transform 220ms cubic-bezier(0.22, 0.85, 0.3, 1), opacity 200ms ease';
+        row.style.transform = `translate3d(${dx > 0 ? '115%' : '-115%'}, 0, 0)`;
+        row.style.opacity = '0.25';
+      }
+      try { navigator.vibrate?.(14); } catch { /* ignore */ }
+      setTimeout(() => {
+        props.onAction([item.id], action);
+        props.onToast(action === 'archive' ? 'Archived' : 'Moved to Trash');
+      }, 170);
+    } else {
+      resetRowVisual(item.id, true);
+    }
+    setTimeout(() => { if (gestureRef.current === rec) gestureRef.current = null; }, 60);
+  };
+  const onRowTouchCancel = (item: MailItem) => {
+    const rec = gestureRef.current;
     if (rec?.timer) clearTimeout(rec.timer);
     setHoldingId(null);
-    const dx = swipeState?.id === item.id ? swipeState.dx : 0;
-    setSwipeState(null);
-    if (dx > 78) {
-      try { navigator.vibrate?.(14); } catch { /* ignore */ }
-      props.onAction([item.id], 'archive');
-      props.onToast('Archived');
-    } else if (dx < -78) {
-      try { navigator.vibrate?.(14); } catch { /* ignore */ }
-      props.onAction([item.id], 'trash');
-      props.onToast('Moved to Trash');
-    }
-    setTimeout(() => { if (touchStartRef.current === rec) touchStartRef.current = null; }, 50);
+    resetRowVisual(item.id, true);
+    gestureRef.current = null;
+  };
+  // Simple touch hold handler for Grid cards
+  const onCardTouchStart = (e: React.TouchEvent, item: MailItem) => {
+    const t = e.touches[0];
+    if (!t) return;
+    if (gestureRef.current?.timer) clearTimeout(gestureRef.current.timer);
+    setHoldingId(item.id);
+    const rec = { id: item.id, item, x: t.clientX, y: t.clientY, dx: 0, mode: 'pending' as const, longPressed: false, swiped: false, timer: null as ReturnType<typeof setTimeout> | null };
+    rec.timer = setTimeout(() => { if (rec.mode === 'pending') { rec.longPressed = true; setHoldingId(null); setActionSheet(item); } }, 440);
+    gestureRef.current = rec;
+  };
+  const onCardTouchEnd = (item: MailItem) => {
+    if (gestureRef.current?.timer) clearTimeout(gestureRef.current.timer);
+    setHoldingId(null);
+    const rec = gestureRef.current;
+    setTimeout(() => { if (gestureRef.current === rec && rec?.id === item.id) gestureRef.current = null; }, 60);
   };
 
   const title = view.title || VIEW_TITLES[view.name] || (view.name === 'category' ? `Category: ${view.param}` : view.name === 'label' ? 'Label' : view.name === 'folder' ? (view.param || 'Folder') : 'Mail');
@@ -175,16 +288,48 @@ export function MailPanel(props: Props) {
     if (selectAllRef.current) selectAllRef.current.indeterminate = someSelected && !allSelected;
   }, [someSelected, allSelected]);
 
-  useEffect(() => { setPopover(null); setCursor(0); }, [view.name, view.param, props.accountFilter, search.q, search.from, search.to, search.subject, search.keyword, search.dateFrom, search.dateTo, search.hasAttachment, search.unread, search.important, search.labelId, search.category]);
+  useEffect(() => {
+    setPopover(null);
+    setCursor(0);
+    triedOlderKeysRef.current.clear();
+  }, [view.name, view.param, props.accountFilter, search.q, search.from, search.to, search.subject, search.keyword, search.dateFrom, search.dateTo, search.hasAttachment, search.unread, search.important, search.labelId, search.category]);
 
-  // Infinite scroll: load the next page when the bottom sentinel becomes visible.
+  const triggerAutoOlder = () => {
+    if (!olderTarget || !props.onFetchOlder || fetchingOlderRef.current) return;
+    const key = `${olderTarget.accountId}:${olderTarget.folderPath}:${olderTarget.remaining}`;
+    if (triedOlderKeysRef.current.has(key)) return;
+    triedOlderKeysRef.current.add(key);
+    fetchingOlderRef.current = true;
+    setFetchingOlder(true);
+    Promise.resolve(props.onFetchOlder(olderTarget.accountId, olderTarget.folderPath))
+      .then((loaded) => {
+        if (typeof loaded === 'number' && loaded > 0) {
+          // Server still had older mail — allow next scroll batch to fetch again
+          triedOlderKeysRef.current.delete(key);
+        }
+      })
+      .finally(() => {
+        fetchingOlderRef.current = false;
+        setFetchingOlder(false);
+      });
+  };
+
+  // Automatic infinite scroll: loads cached pages AND fetches older emails from server automatically (no buttons).
   useEffect(() => {
     const el = sentinelRef.current;
-    if (!el || !hasMore) return;
-    const io = new IntersectionObserver((entries) => { if (entries[0].isIntersecting && !loading && !loadingMore) props.onLoadMore(); }, { rootMargin: '300px' });
+    const rootEl = viewMode === 'grid' ? gridScrollRef.current : listScrollRef.current;
+    if (!el || (!hasMore && !olderTarget)) return;
+    const maybeLoad = () => {
+      if (loading || loadingMore || fetchingOlderRef.current) return;
+      if (hasMore) props.onLoadMore();
+      else if (olderTarget) triggerAutoOlder();
+    };
+    const io = new IntersectionObserver((entries) => {
+      if (entries[0]?.isIntersecting) maybeLoad();
+    }, { root: rootEl || null, rootMargin: '420px' });
     io.observe(el);
     return () => io.disconnect();
-  }, [hasMore, loading, loadingMore, props.onLoadMore]);
+  }, [hasMore, olderTarget, loading, loadingMore, viewMode, messages.length, props.onLoadMore]);
 
   // Keyboard navigation for the list.
   useEffect(() => {
@@ -435,12 +580,12 @@ export function MailPanel(props: Props) {
           text={search.q || hasFilters ? 'Try different words, or clear the filters.' : view.name === 'inbox' ? 'New emails appear here automatically. Sync runs in the background.' : undefined}
         />
       ) : viewMode === 'grid' ? (
-        <div className="mail-grid">
+        <div className="mail-grid" ref={gridScrollRef}>
           {messages.map((m) => {
             const isSel = selected.has(m.id);
             const unread = m.thread_unread > 0 || (!m.is_read && m.thread_count <= 1);
             return (
-              <article key={m.id} className={`mail-card ${unread ? 'unread' : ''} ${isSel ? 'selected' : ''} ${activeThreadId === m.thread_id ? 'active' : ''} ${holdingId === m.id ? 'holding' : ''}`} onClick={() => props.onOpen(m)} onContextMenu={(e) => openContextMenu(e, m)} onTouchStart={(e) => onRowTouchStart(e, m)} onTouchMove={onRowTouchMove} onTouchEnd={() => onRowTouchEnd(m)} onTouchCancel={() => { if (touchStartRef.current?.timer) clearTimeout(touchStartRef.current.timer); setHoldingId(null); setSwipeState(null); }} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') props.onOpen(m); }}>
+              <article key={m.id} className={`mail-card ${unread ? 'unread' : ''} ${isSel ? 'selected' : ''} ${activeThreadId === m.thread_id ? 'active' : ''} ${holdingId === m.id ? 'holding' : ''}`} onClick={() => { if (gestureRef.current?.longPressed) return; props.onOpen(m); }} onContextMenu={(e) => openContextMenu(e, m)} onTouchStart={(e) => onCardTouchStart(e, m)} onTouchMove={() => { if (gestureRef.current?.timer) clearTimeout(gestureRef.current.timer); setHoldingId(null); }} onTouchEnd={() => onCardTouchEnd(m)} onTouchCancel={() => onCardTouchEnd(m)} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') props.onOpen(m); }}>
                 <div className="mail-card-top">
                   <label className="checkbox-line row-check" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={isSel} onChange={() => toggleSelect(m.id)} aria-label={`Select ${m.subject}`} /></label>
                   <Avatar name={m.from_name} email={m.from_email} size={32} />
@@ -467,34 +612,51 @@ export function MailPanel(props: Props) {
               </article>
             );
           })}
+          <div className="load-more" ref={sentinelRef}>
+            {loadingMore || fetchingOlder ? (
+              <MailLoader compact label={fetchingOlder ? 'Loading older emails from server…' : 'Loading more emails…'} />
+            ) : !hasMore && !olderTarget ? (
+              <span className="tiny muted">You reached the end.</span>
+            ) : (
+              <span className="scroll-spacer" aria-hidden="true" />
+            )}
+          </div>
         </div>
       ) : (
-        <div className="mail-list" role="list">
+        <div className="mail-list" role="list" ref={listScrollRef}>
           {messages.map((m, idx) => {
             const isSel = selected.has(m.id);
             const unread = m.thread_unread > 0;
             const starred = m.thread_starred > 0 || m.is_starred;
             const important = m.thread_important > 0 || m.is_important;
-            const sdx = swipeState?.id === m.id ? swipeState.dx : 0;
             return (
               <div className="swipe-slot" key={m.id}>
-                {sdx !== 0 && (
-                  <div className={`swipe-bg ${sdx > 0 ? 'swipe-archive' : 'swipe-trash'}`}>
-                    <Icon name={sdx > 0 ? 'archive' : 'trash'} size={18} />
-                    <span>{sdx > 0 ? 'Archive' : 'Trash'}</span>
-                  </div>
-                )}
+                <div
+                  className="swipe-bg swipe-archive"
+                  ref={(el) => { if (el) bgArchiveRefs.current.set(m.id, el); else bgArchiveRefs.current.delete(m.id); }}
+                  aria-hidden="true"
+                >
+                  <span className="swipe-pill"><Icon name="archive" size={18} /></span>
+                  <span>Archive</span>
+                </div>
+                <div
+                  className="swipe-bg swipe-trash"
+                  ref={(el) => { if (el) bgTrashRefs.current.set(m.id, el); else bgTrashRefs.current.delete(m.id); }}
+                  aria-hidden="true"
+                >
+                  <span>Trash</span>
+                  <span className="swipe-pill"><Icon name="trash" size={18} /></span>
+                </div>
                 <div
                   role="listitem"
-                  style={sdx !== 0 ? { transform: `translateX(${sdx}px)`, transition: 'none' } : undefined}
+                  ref={(el) => { if (el) rowRefs.current.set(m.id, el); else rowRefs.current.delete(m.id); }}
                   className={`mail-row ${unread ? 'unread' : ''} ${isSel ? 'selected' : ''} ${idx === cursor ? 'cursor' : ''} ${activeThreadId === m.thread_id ? 'active' : ''} ${holdingId === m.id ? 'holding' : ''}`}
                   onTouchStart={(e) => onRowTouchStart(e, m)}
-                  onTouchMove={onRowTouchMove}
                   onTouchEnd={() => onRowTouchEnd(m)}
-                  onTouchCancel={() => { if (touchStartRef.current?.timer) clearTimeout(touchStartRef.current.timer); setHoldingId(null); setSwipeState(null); }}
+                  onTouchCancel={() => onRowTouchCancel(m)}
                   onContextMenu={(e) => openContextMenu(e, m)}
                   onClick={() => {
-                    if (touchStartRef.current?.longPressed) return;
+                    if (gestureRef.current?.longPressed || gestureRef.current?.swiped) return;
                     setCursor(idx);
                     props.onOpen(m);
                   }}
@@ -550,30 +712,15 @@ export function MailPanel(props: Props) {
               </div>
             );
           })}
-        </div>
-      )}
-
-      {messages.length > 0 && (
-        <div className="load-more" ref={sentinelRef}>
-          {loadingMore ? <span className="muted"><Spinner size={15} /> Loading more…</span> : hasMore ? (
-            <button type="button" className="btn btn-ghost" onClick={props.onLoadMore}>Load more emails</button>
-          ) : olderTarget && props.onFetchOlder ? (
-            <button
-              type="button"
-              className="btn btn-outline"
-              disabled={fetchingOlder}
-              onClick={async () => {
-                setFetchingOlder(true);
-                try { await props.onFetchOlder!(olderTarget.accountId, olderTarget.folderPath); }
-                finally { setFetchingOlder(false); }
-              }}
-            >
-              {fetchingOlder ? <Spinner size={15} /> : <Icon name="download" size={15} />}
-              {fetchingOlder ? 'Fetching older emails from server…' : `Load older emails from server (${olderTarget.remaining} more)`}
-            </button>
-          ) : (
-            <span className="tiny muted">You reached the end.</span>
-          )}
+          <div className="load-more" ref={sentinelRef}>
+            {loadingMore || fetchingOlder ? (
+              <MailLoader compact label={fetchingOlder ? 'Loading older emails from server…' : 'Loading more emails…'} />
+            ) : !hasMore && !olderTarget ? (
+              <span className="tiny muted">You reached the end.</span>
+            ) : (
+              <span className="scroll-spacer" aria-hidden="true" />
+            )}
+          </div>
         </div>
       )}
 

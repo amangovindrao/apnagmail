@@ -14,7 +14,8 @@ import { applyMessageAction, deleteDraft, getOwnedAccount, saveDraft, submitComp
 import { restartWorker, startWorker, stopWorker } from '../mail/engine.ts';
 import { emitUser, onUser } from '../bus.ts';
 import { getVapid, notifyUser, sendPushToUserTest } from '../notify.ts';
-import { sanitizeComposeHtml } from '../sanitize.ts';
+import { sanitizeComposeHtml, htmlToText } from '../sanitize.ts';
+import { summarizeEmail } from '../ai.ts';
 import type { AccountRow } from '../mail/types.ts';
 
 export const api = Router();
@@ -627,13 +628,55 @@ api.get('/mail/thread/:threadId', requireAuth, asyncRoute(async (req, res) => {
      WHERE a.user_id = ? AND m.thread_id = ? ${accountId ? 'AND m.account_id = ?' : ''} ORDER BY m.date ASC, m.id ASC LIMIT 60`,
     ...(accountId ? [userId, threadId, accountId] : [userId, threadId]),
   );
-  const messages = finalRows.map((r) => ({
-    ...r,
-    to: safeParse(r.to_json), cc: safeParse(r.cc_json), bcc: safeParse(r.bcc_json), references: safeParse(r.references_json),
-    attachments: all('SELECT id, filename, content_type, size, is_inline FROM attachments WHERE message_id = ? ORDER BY id', r.id),
-    labels: all<{ id: number }>('SELECT label_id AS id FROM message_labels WHERE message_id = ?', r.id).map((l) => l.id),
-  }));
+  const messages = finalRows.map((r) => {
+    let summary = null;
+    if (r.summary_json) {
+      try { summary = JSON.parse(r.summary_json); } catch { summary = null; }
+    }
+    return {
+      ...r,
+      summary,
+      to: safeParse(r.to_json), cc: safeParse(r.cc_json), bcc: safeParse(r.bcc_json), references: safeParse(r.references_json),
+      attachments: all('SELECT id, filename, content_type, size, is_inline FROM attachments WHERE message_id = ? ORDER BY id', r.id),
+      labels: all<{ id: number }>('SELECT label_id AS id FROM message_labels WHERE message_id = ?', r.id).map((l) => l.id),
+    };
+  });
   res.json({ threadId, accountId: messages[0].account_id, messages });
+}));
+
+api.post('/mail/summarize', requireAuth, asyncRoute(async (req, res) => {
+  const userId = req.user!.id;
+  const messageId = Number(req.body?.messageId);
+  const force = !!req.body?.force;
+  if (!messageId) throw new HttpError(400, 'Missing messageId.');
+  const owned = get<any>(
+    'SELECT m.id, m.summary_json FROM messages m JOIN accounts a ON a.id = m.account_id WHERE m.id = ? AND a.user_id = ?',
+    messageId, userId,
+  );
+  if (!owned) throw new HttpError(404, 'Message not found.');
+  if (!force && owned.summary_json) {
+    try {
+      const cached = JSON.parse(owned.summary_json);
+      if (cached?.tldr && Array.isArray(cached?.bullets)) {
+        res.json({ summary: cached, cached: true });
+        return;
+      }
+    } catch { /* recompute */ }
+  }
+  const msg = await ensureBodyLoaded(messageId);
+  if (!msg) throw new HttpError(404, 'Message not found.');
+  const plainText = (msg.body_text && msg.body_text.trim()) || (msg.body_html ? htmlToText(msg.body_html) : msg.snippet || '');
+  const summary = await summarizeEmail({
+    subject: msg.subject || '',
+    fromName: msg.from_name || '',
+    fromEmail: msg.from_email || '',
+    date: msg.date || nowIso(),
+    text: plainText,
+    otpCode: msg.otp_code || null,
+    category: msg.category || 'primary',
+  });
+  run('UPDATE messages SET summary_json = ?, updated_at = ? WHERE id = ?', JSON.stringify(summary), nowIso(), messageId);
+  res.json({ summary, cached: false });
 }));
 
 api.post('/mail/older', requireAuth, asyncRoute(async (req, res) => {

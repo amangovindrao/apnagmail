@@ -190,6 +190,15 @@ export interface Attachment {
   is_inline: number;
 }
 
+export interface EmailSummary {
+  tldr: string;
+  bullets: string[];
+  tone: 'action' | 'meeting' | 'otp' | 'finance' | 'update' | 'promo' | 'info';
+  readingTime: string;
+  source: 'ai' | 'local';
+  generatedAt: string;
+}
+
 export interface ThreadMessage {
   id: number;
   account_id: number;
@@ -228,6 +237,7 @@ export interface ThreadMessage {
   attachments: Attachment[];
   labels: number[];
   folder_special?: string;
+  summary?: EmailSummary | null;
 }
 
 export interface ThreadResponse {
