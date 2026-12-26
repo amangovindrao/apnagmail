@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { api, errorMessage } from '../api';
 import { Avatar, EmptyState, Icon, Spinner } from '../ui';
 import { MailLoader } from './Animations';
 import { cleanSnippet, formatRecipients, listDate, senderName } from '../lib/format';
-import type { Account, FolderInfo, Label, MailItem, SearchState, ViewState } from '../types';
+import type { Account, EmailSummary, FolderInfo, Label, MailItem, SearchState, ViewState } from '../types';
 
 interface Props {
   view: ViewState;
@@ -36,6 +37,8 @@ interface Props {
   onRefresh: () => void;
   onCopyOtp: (item: MailItem) => void;
   onAddAccount: () => void;
+  onCreateTask?: (item: MailItem) => Promise<void>;
+  onFilterBySender?: (email: string) => void;
   onToast: (msg: string) => void;
 }
 
@@ -63,9 +66,31 @@ export function MailPanel(props: Props) {
   const [fetchingOlder, setFetchingOlder] = useState(false);
   const [cursor, setCursor] = useState(0);
   const [actionSheet, setActionSheet] = useState<MailItem | null>(null);
+  const [peekSummary, setPeekSummary] = useState<EmailSummary | null>(null);
+  const [peekSumLoading, setPeekSumLoading] = useState(false);
   const [ctxMenu, setCtxMenu] = useState<{ item: MailItem; x: number; y: number } | null>(null);
   const [holdingId, setHoldingId] = useState<number | null>(null);
+  const suppressClickUntilRef = useRef<number>(0);
   const selectAllRef = useRef<HTMLInputElement>(null);
+
+  const openPeekPopup = (item: MailItem) => {
+    try { window.getSelection()?.removeAllRanges(); } catch { /* ignore */ }
+    setPeekSummary(null);
+    setPeekSumLoading(false);
+    setActionSheet(item);
+  };
+
+  const runPeekSummary = async (item: MailItem) => {
+    setPeekSumLoading(true);
+    try {
+      const r = await api<{ summary: EmailSummary }>('/api/mail/summarize', { body: { messageId: item.id } });
+      setPeekSummary(r.summary);
+    } catch (e) {
+      props.onToast(errorMessage(e));
+    } finally {
+      setPeekSumLoading(false);
+    }
+  };
   const sentinelRef = useRef<HTMLDivElement>(null);
   const listScrollRef = useRef<HTMLDivElement>(null);
   const gridScrollRef = useRef<HTMLDivElement>(null);
@@ -100,14 +125,15 @@ export function MailPanel(props: Props) {
   }, [ctxMenu, actionSheet, popover]);
 
   const openContextMenu = (e: React.MouseEvent, item: MailItem) => {
+    e.preventDefault();
+    try { window.getSelection()?.removeAllRanges(); } catch { /* ignore */ }
     if (window.matchMedia('(pointer: coarse)').matches) {
-      e.preventDefault();
-      setActionSheet(item);
+      suppressClickUntilRef.current = Date.now() + 800;
+      openPeekPopup(item);
       return;
     }
-    e.preventDefault();
-    const x = Math.min(window.innerWidth - 230, Math.max(10, e.clientX));
-    const y = Math.min(window.innerHeight - 310, Math.max(10, e.clientY));
+    const x = Math.min(window.innerWidth - 270, Math.max(10, e.clientX));
+    const y = Math.min(window.innerHeight - 360, Math.max(10, e.clientY));
     setCtxMenu({ item, x, y });
   };
 
@@ -203,11 +229,12 @@ export function MailPanel(props: Props) {
     rec.timer = setTimeout(() => {
       if (rec.mode === 'pending') {
         rec.longPressed = true;
+        suppressClickUntilRef.current = Date.now() + 850;
         setHoldingId(null);
         try { navigator.vibrate?.(18); } catch { /* ignore */ }
-        setActionSheet(item);
+        openPeekPopup(item);
       }
-    }, 440);
+    }, 420);
     gestureRef.current = rec;
   };
   const onRowTouchEnd = (item: MailItem) => {
@@ -217,6 +244,7 @@ export function MailPanel(props: Props) {
     setHoldingId(null);
     const dx = rec.dx;
     if (rec.mode === 'swipe' && Math.abs(dx) >= 76) {
+      suppressClickUntilRef.current = Date.now() + 650;
       const action = dx > 0 ? 'archive' : 'trash';
       const row = rowRefs.current.get(item.id);
       if (row) {
@@ -229,6 +257,9 @@ export function MailPanel(props: Props) {
         props.onAction([item.id], action);
         props.onToast(action === 'archive' ? 'Archived' : 'Moved to Trash');
       }, 170);
+    } else if (rec.mode === 'swipe') {
+      suppressClickUntilRef.current = Date.now() + 450;
+      resetRowVisual(item.id, true);
     } else {
       resetRowVisual(item.id, true);
     }
@@ -248,7 +279,15 @@ export function MailPanel(props: Props) {
     if (gestureRef.current?.timer) clearTimeout(gestureRef.current.timer);
     setHoldingId(item.id);
     const rec = { id: item.id, item, x: t.clientX, y: t.clientY, dx: 0, mode: 'pending' as const, longPressed: false, swiped: false, timer: null as ReturnType<typeof setTimeout> | null };
-    rec.timer = setTimeout(() => { if (rec.mode === 'pending') { rec.longPressed = true; setHoldingId(null); setActionSheet(item); } }, 440);
+    rec.timer = setTimeout(() => {
+      if (rec.mode === 'pending') {
+        rec.longPressed = true;
+        suppressClickUntilRef.current = Date.now() + 850;
+        setHoldingId(null);
+        try { navigator.vibrate?.(18); } catch { /* ignore */ }
+        openPeekPopup(item);
+      }
+    }, 420);
     gestureRef.current = rec;
   };
   const onCardTouchEnd = (item: MailItem) => {
@@ -585,7 +624,7 @@ export function MailPanel(props: Props) {
             const isSel = selected.has(m.id);
             const unread = m.thread_unread > 0 || (!m.is_read && m.thread_count <= 1);
             return (
-              <article key={m.id} className={`mail-card ${unread ? 'unread' : ''} ${isSel ? 'selected' : ''} ${activeThreadId === m.thread_id ? 'active' : ''} ${holdingId === m.id ? 'holding' : ''}`} onClick={() => { if (gestureRef.current?.longPressed) return; props.onOpen(m); }} onContextMenu={(e) => openContextMenu(e, m)} onTouchStart={(e) => onCardTouchStart(e, m)} onTouchMove={() => { if (gestureRef.current?.timer) clearTimeout(gestureRef.current.timer); setHoldingId(null); }} onTouchEnd={() => onCardTouchEnd(m)} onTouchCancel={() => onCardTouchEnd(m)} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') props.onOpen(m); }}>
+              <article key={m.id} className={`mail-card ${unread ? 'unread' : ''} ${isSel ? 'selected' : ''} ${activeThreadId === m.thread_id ? 'active' : ''} ${holdingId === m.id ? 'holding' : ''}`} onClick={() => { if (Date.now() < suppressClickUntilRef.current || gestureRef.current?.longPressed) return; props.onOpen(m); }} onContextMenu={(e) => openContextMenu(e, m)} onTouchStart={(e) => onCardTouchStart(e, m)} onTouchMove={() => { if (gestureRef.current?.timer) clearTimeout(gestureRef.current.timer); setHoldingId(null); }} onTouchEnd={() => onCardTouchEnd(m)} onTouchCancel={() => onCardTouchEnd(m)} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') props.onOpen(m); }}>
                 <div className="mail-card-top">
                   <label className="checkbox-line row-check" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={isSel} onChange={() => toggleSelect(m.id)} aria-label={`Select ${m.subject}`} /></label>
                   <Avatar name={m.from_name} email={m.from_email} size={32} />
@@ -656,59 +695,84 @@ export function MailPanel(props: Props) {
                   onTouchCancel={() => onRowTouchCancel(m)}
                   onContextMenu={(e) => openContextMenu(e, m)}
                   onClick={() => {
-                    if (gestureRef.current?.longPressed || gestureRef.current?.swiped) return;
+                    if (Date.now() < suppressClickUntilRef.current || gestureRef.current?.longPressed || gestureRef.current?.swiped) return;
                     setCursor(idx);
                     props.onOpen(m);
                   }}
                   onMouseEnter={() => setCursor(idx)}
                 >
-                <label className="checkbox-line row-check" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={isSel} onChange={() => toggleSelect(m.id)} aria-label={`Select ${m.subject}`} /></label>
-                <button type="button" className={`icon-btn row-star ${starred ? 'on' : ''}`} aria-label={starred ? 'Remove star' : 'Star'} title="Star (s)" onClick={(e) => { e.stopPropagation(); props.onAction([m.id], starred ? 'unstar' : 'star'); }}>
-                  <Icon name={starred ? 'starFilled' : 'star'} size={17} />
-                </button>
-                <button type="button" className={`icon-btn row-important ${important ? 'on' : ''}`} aria-label={important ? 'Not important' : 'Mark important'} title="Important" onClick={(e) => { e.stopPropagation(); props.onAction([m.id], important ? 'unimportant' : 'important'); }}>
-                  <Icon name="tag" size={16} />
-                </button>
-                {unread && <span className="unread-dot" aria-label="Unread" />}
-                <span className="row-sender" title={view.name === 'sent' ? formatRecipients(m.to_json) || m.from_email : m.from_email}>
-                  {view.name === 'sent'
-                    ? <span className="row-to-prefix">To: <span className="row-to-name">{formatRecipients(m.to_json) || '(no recipient)'}</span></span>
-                    : senderName(m.from_name, m.from_email)}
-                  {m.thread_count > 1 && <span className="thread-count" title={`${m.thread_count} messages in this conversation`}>{m.thread_count}</span>}
-                </span>
-                <span className="row-main">
-                  <span className="row-line1">
-                    <span className="row-subject">{m.subject || '(no subject)'}</span>
-                    {otpPreviews && m.otp_code && m.folder_special === 'inbox' && !m.is_archived && (
-                      <button type="button" className="otp-chip" title="Copy OTP without opening the email" onClick={(e) => { e.stopPropagation(); props.onCopyOtp(m); }}>
-                        <Icon name="key" size={12} /> <code>{m.otp_code}</code> <span className="otp-copy">Copy</span>
-                      </button>
+                  <button
+                    type="button"
+                    className={`row-avatar-btn ${isSel ? 'selected' : ''}`}
+                    title={isSel ? 'Deselect' : 'Select'}
+                    aria-label={isSel ? `Deselect ${m.subject}` : `Select ${m.subject}`}
+                    onClick={(e) => { e.stopPropagation(); toggleSelect(m.id); }}
+                  >
+                    {isSel ? (
+                      <span className="row-avatar-check"><Icon name="check" size={16} /></span>
+                    ) : (
+                      <>
+                        <Avatar
+                          name={view.name === 'sent' ? (formatRecipients(m.to_json) || m.from_name) : m.from_name}
+                          email={view.name === 'sent' ? (formatRecipients(m.to_json) || m.from_email) : m.from_email}
+                          size={36}
+                        />
+                        <span className="row-avatar-hover-check"><Icon name="check" size={15} /></span>
+                      </>
                     )}
-                    {m.insights && m.insights.meetings > 0 && <span className="chip-mini chip-meeting"><Icon name="calendar" size={12} /> Meeting</span>}
-                    {m.insights && m.insights.tasks > 0 && <span className="chip-mini chip-task"><Icon name="task" size={12} /> Task</span>}
-                    {m.labels.map((l) => <span key={l.id} className="label-chip tiny-chip" style={{ borderColor: l.color, color: l.color }}><span className="label-dot" style={{ background: l.color }} />{l.name}</span>)}
+                  </button>
+                  <div className="row-body">
+                    <div className="row-top">
+                      <span className="row-sender" title={view.name === 'sent' ? formatRecipients(m.to_json) || m.from_email : m.from_email}>
+                        {unread && <span className="row-unread-pill" aria-label="Unread" />}
+                        {view.name === 'sent'
+                          ? <span className="row-to-prefix">To: <span className="row-to-name">{formatRecipients(m.to_json) || '(no recipient)'}</span></span>
+                          : senderName(m.from_name, m.from_email)}
+                        {m.thread_count > 1 && <span className="thread-count" title={`${m.thread_count} messages in this conversation`}>{m.thread_count}</span>}
+                      </span>
+                      <span className="row-top-right">
+                        {m.has_attachments ? <Icon name="paperclip" size={13} className="muted" /> : null}
+                        {(view.name === 'all' || accounts.length > 1) && (
+                          <span className="acct-pill row-acct-pill" title={m.account_email}>
+                            <span className="acct-dot" style={{ background: m.account_color }} />
+                            <span>{m.account_email.split('@')[0]}</span>
+                          </span>
+                        )}
+                        <span className="row-date">{listDate(m.date)}</span>
+                      </span>
+                    </div>
+                    <div className="row-mid">
+                      <span className="row-subject">{m.subject || '(no subject)'}</span>
+                      {otpPreviews && m.otp_code && m.folder_special === 'inbox' && !m.is_archived && (
+                        <button type="button" className="otp-chip" title="Copy OTP without opening the email" onClick={(e) => { e.stopPropagation(); props.onCopyOtp(m); }}>
+                          <Icon name="key" size={12} /> <code>{m.otp_code}</code> <span className="otp-copy">Copy</span>
+                        </button>
+                      )}
+                      {m.insights && m.insights.meetings > 0 && <span className="chip-mini chip-meeting"><Icon name="calendar" size={11} /> Meeting</span>}
+                      {m.insights && m.insights.tasks > 0 && <span className="chip-mini chip-task"><Icon name="task" size={11} /> Task</span>}
+                      {m.labels.map((l) => <span key={l.id} className="label-chip tiny-chip" style={{ borderColor: l.color, color: l.color }}><span className="label-dot" style={{ background: l.color }} />{l.name}</span>)}
+                    </div>
+                    {cleanSnippet(m.snippet) && (
+                      <div className="row-bot">
+                        <span className="row-snippet">{cleanSnippet(m.snippet)}</span>
+                      </div>
+                    )}
+                  </div>
+                  <div className="row-trailing" onClick={(e) => e.stopPropagation()}>
+                    <button type="button" className={`icon-btn row-star ${starred ? 'on' : ''}`} aria-label={starred ? 'Remove star' : 'Star'} title="Star (s)" onClick={() => props.onAction([m.id], starred ? 'unstar' : 'star')}>
+                      <Icon name={starred ? 'starFilled' : 'star'} size={17} />
+                    </button>
+                    <button type="button" className={`icon-btn row-important ${important ? 'on' : ''}`} aria-label={important ? 'Not important' : 'Mark important'} title="Important" onClick={() => props.onAction([m.id], important ? 'unimportant' : 'important')}>
+                      <Icon name="tag" size={15} />
+                    </button>
+                  </div>
+                  <span className="row-quick" onClick={(e) => e.stopPropagation()}>
+                    <button type="button" className="icon-btn" title="Quick peek & Summary" aria-label="Quick peek" onClick={() => openPeekPopup(m)}><Icon name="sparkles" size={16} /></button>
+                    <button type="button" className="icon-btn" title="Archive" aria-label="Archive" onClick={() => props.onAction([m.id], 'archive')}><Icon name="archive" size={16} /></button>
+                    <button type="button" className="icon-btn" title="Delete" aria-label="Delete" onClick={() => props.onAction([m.id], 'trash')}><Icon name="trash" size={16} /></button>
+                    <button type="button" className="icon-btn" title={unread ? 'Mark as read' : 'Mark as unread'} aria-label="Toggle read" onClick={() => props.onAction([m.id], unread ? 'read' : 'unread')}><Icon name={unread ? 'envelopeOpen' : 'envelope'} size={16} /></button>
                   </span>
-                  {cleanSnippet(m.snippet) && (
-                    <span className="row-line2">
-                      <span className="row-snippet">{cleanSnippet(m.snippet)}</span>
-                    </span>
-                  )}
-                </span>
-                <span className="row-side">
-                  {m.has_attachments ? <Icon name="paperclip" size={15} className="muted" /> : null}
-                  {view.name === 'all' && accounts.length > 1 ? (
-                    <span className="acct-pill row-acct-pill" title={m.account_email}><span className="acct-dot" style={{ background: m.account_color }} />{m.account_email.split('@')[0]}</span>
-                  ) : (
-                    <span className="row-acct" title={m.account_email}><span className="acct-dot" style={{ background: m.account_color }} /></span>
-                  )}
-                  <span className="row-date">{listDate(m.date)}</span>
-                </span>
-                <span className="row-quick" onClick={(e) => e.stopPropagation()}>
-                  <button type="button" className="icon-btn" title="Archive" aria-label="Archive" onClick={() => props.onAction([m.id], 'archive')}><Icon name="archive" size={17} /></button>
-                  <button type="button" className="icon-btn" title="Delete" aria-label="Delete" onClick={() => props.onAction([m.id], 'trash')}><Icon name="trash" size={17} /></button>
-                  <button type="button" className="icon-btn" title={unread ? 'Mark as read' : 'Mark as unread'} aria-label="Toggle read" onClick={() => props.onAction([m.id], unread ? 'read' : 'unread')}><Icon name={unread ? 'envelopeOpen' : 'envelope'} size={17} /></button>
-                </span>
-              </div>
+                </div>
               </div>
             );
           })}
@@ -726,22 +790,88 @@ export function MailPanel(props: Props) {
 
       {actionSheet && createPortal(
         <div className="sheet-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) setActionSheet(null); }}>
-          <div className="action-sheet" role="dialog" aria-label="Email quick actions">
-            <div className="sheet-head">
-              <div>
-                <strong>{actionSheet.subject || '(no subject)'}</strong>
-                <span className="tiny muted">{senderName(actionSheet.from_name, actionSheet.from_email)} · {listDate(actionSheet.date)}</span>
+          <div className="peek-popup" role="dialog" aria-label="Apna Gmail Quick Peek">
+            <div className="peek-handle" aria-hidden="true" />
+            <div className="peek-head">
+              <Avatar name={actionSheet.from_name} email={actionSheet.from_email} size={38} />
+              <div className="peek-meta">
+                <strong>{senderName(actionSheet.from_name, actionSheet.from_email)}</strong>
+                <span className="tiny muted">{actionSheet.from_email} · {listDate(actionSheet.date)}</span>
               </div>
               <button type="button" className="icon-btn" onClick={() => setActionSheet(null)} aria-label="Close"><Icon name="close" size={18} /></button>
             </div>
-            <div className="sheet-actions">
-              <button className="pop-item" onClick={() => { toggleSelect(actionSheet.id); setActionSheet(null); }}><Icon name="check" size={17} /> {selected.has(actionSheet.id) ? 'Deselect email' : 'Select email'}</button>
-              <button className="pop-item" onClick={() => { props.onAction([actionSheet.id], actionSheet.is_read ? 'unread' : 'read'); setActionSheet(null); }}><Icon name={actionSheet.is_read ? 'envelope' : 'envelopeOpen'} size={17} /> {actionSheet.is_read ? 'Mark as unread' : 'Mark as read'}</button>
-              <button className="pop-item" onClick={() => { props.onAction([actionSheet.id], actionSheet.is_starred ? 'unstar' : 'star'); setActionSheet(null); }}><Icon name={actionSheet.is_starred ? 'starFilled' : 'star'} size={17} /> {actionSheet.is_starred ? 'Remove star' : 'Add star'}</button>
-              <button className="pop-item" onClick={() => { props.onAction([actionSheet.id], actionSheet.is_important ? 'unimportant' : 'important'); setActionSheet(null); }}><Icon name="tag" size={17} /> {actionSheet.is_important ? 'Not important' : 'Mark important'}</button>
-              <button className="pop-item" onClick={() => { props.onAction([actionSheet.id], 'archive'); props.onToast('Archived'); setActionSheet(null); }}><Icon name="archive" size={17} /> Archive</button>
-              <button className="pop-item" onClick={() => { props.onAction([actionSheet.id], 'spam'); props.onToast('Reported as spam'); setActionSheet(null); }}><Icon name="alert" size={17} /> Report spam</button>
-              <button className="pop-item danger" onClick={() => { props.onAction([actionSheet.id], 'trash'); props.onToast('Moved to Trash'); setActionSheet(null); }}><Icon name="trash" size={17} /> Move to Trash</button>
+            <div className="peek-preview">
+              <div className="peek-subject">{actionSheet.subject || '(no subject)'}</div>
+              {cleanSnippet(actionSheet.snippet) && <p className="peek-snippet">{cleanSnippet(actionSheet.snippet)}</p>}
+              <div className="peek-badges">
+                <span className="acct-pill"><span className="acct-dot" style={{ background: actionSheet.account_color }} />{actionSheet.account_email}</span>
+                {actionSheet.otp_code && otpPreviews && (
+                  <button type="button" className="otp-chip" onClick={() => { props.onCopyOtp(actionSheet); setActionSheet(null); }}>
+                    <Icon name="key" size={12} /> <code>{actionSheet.otp_code}</code> <span className="otp-copy">Copy OTP</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Apna Gmail Exclusive: Instant Summary inside Peek Popup (without opening or marking read!) */}
+            {peekSummary ? (
+              <div className="peek-summary-box">
+                <div className="peek-sum-title"><Icon name="sparkles" size={13} /> Smart Summary</div>
+                <p>{peekSummary.tldr}</p>
+                <ul>{peekSummary.bullets.map((b, i) => <li key={i}>{b}</li>)}</ul>
+              </div>
+            ) : (
+              <button type="button" className="peek-sum-btn" disabled={peekSumLoading} onClick={() => void runPeekSummary(actionSheet)}>
+                {peekSumLoading ? <Spinner size={14} /> : <Icon name="sparkles" size={15} />}
+                <span>{peekSumLoading ? 'Summarizing email…' : 'Summarize without opening'}</span>
+              </button>
+            )}
+
+            {/* Primary 4-Action Tile Grid */}
+            <div className="peek-tile-grid">
+              <button type="button" className="peek-tile" onClick={() => { const it = actionSheet; setActionSheet(null); props.onOpen(it); }}>
+                <Icon name="envelopeOpen" size={18} /><span>Open</span>
+              </button>
+              <button type="button" className="peek-tile accent" onClick={async () => { const it = actionSheet; setActionSheet(null); if (props.onCreateTask) await props.onCreateTask(it); }}>
+                <Icon name="task" size={18} /><span>Add task</span>
+              </button>
+              <button type="button" className="peek-tile" onClick={() => { props.onAction([actionSheet.id], 'archive'); props.onToast('Archived'); setActionSheet(null); }}>
+                <Icon name="archive" size={18} /><span>Archive</span>
+              </button>
+              <button type="button" className="peek-tile danger" onClick={() => { props.onAction([actionSheet.id], 'trash'); props.onToast('Moved to Trash'); setActionSheet(null); }}>
+                <Icon name="trash" size={18} /><span>Trash</span>
+              </button>
+            </div>
+
+            {/* Quick Snooze Chips */}
+            <div className="peek-snooze-row">
+              <span className="tiny muted"><Icon name="clock" size={12} /> Snooze:</span>
+              {snoozePresets().map((p, idx) => (
+                <button key={p.label} type="button" className="peek-chip" onClick={() => { props.onAction([actionSheet.id], 'snooze', p.iso); props.onToast(`Snoozed: ${p.label}`); setActionSheet(null); }}>
+                  {idx === 0 ? '+3 hours' : idx === 1 ? 'Tomorrow' : 'Next Mon'}
+                </button>
+              ))}
+            </div>
+
+            {/* Extra Smart Actions */}
+            <div className="sheet-actions peek-list">
+              {props.onFilterBySender && actionSheet.from_email && (
+                <button className="pop-item" onClick={() => { const em = actionSheet.from_email; setActionSheet(null); props.onFilterBySender!(em); }}>
+                  <Icon name="search" size={16} /> Find all from {actionSheet.from_email.split('@')[0]}
+                </button>
+              )}
+              <button className="pop-item" onClick={() => { props.onAction([actionSheet.id], actionSheet.is_read ? 'unread' : 'read'); setActionSheet(null); }}>
+                <Icon name={actionSheet.is_read ? 'envelope' : 'envelopeOpen'} size={16} /> {actionSheet.is_read ? 'Mark as unread' : 'Mark as read'}
+              </button>
+              <button className="pop-item" onClick={() => { props.onAction([actionSheet.id], actionSheet.is_starred ? 'unstar' : 'star'); setActionSheet(null); }}>
+                <Icon name={actionSheet.is_starred ? 'starFilled' : 'star'} size={16} /> {actionSheet.is_starred ? 'Remove star' : 'Star'}
+              </button>
+              <button className="pop-item" onClick={() => { toggleSelect(actionSheet.id); setActionSheet(null); }}>
+                <Icon name="check" size={16} /> {selected.has(actionSheet.id) ? 'Deselect email' : 'Select email'}
+              </button>
+              <button className="pop-item" onClick={() => { props.onAction([actionSheet.id], 'spam'); props.onToast('Reported as spam'); setActionSheet(null); }}>
+                <Icon name="alert" size={16} /> Report spam
+              </button>
             </div>
           </div>
         </div>,
@@ -752,12 +882,18 @@ export function MailPanel(props: Props) {
         <>
           <div className="ctx-backdrop" onClick={() => setCtxMenu(null)} onContextMenu={(e) => { e.preventDefault(); setCtxMenu(null); }} />
           <div className="popover ctx-menu" style={{ left: ctxMenu.x, top: ctxMenu.y }} role="menu" aria-label="Email options">
+            <button className="pop-item ctx-spark" onClick={() => { const it = ctxMenu.item; setCtxMenu(null); openPeekPopup(it); void runPeekSummary(it); }}><Icon name="sparkles" size={15} /> Quick Peek & Summary</button>
+            {props.onCreateTask && (
+              <button className="pop-item" onClick={() => { const it = ctxMenu.item; setCtxMenu(null); void props.onCreateTask!(it); }}><Icon name="task" size={15} /> Turn into task</button>
+            )}
+            {props.onFilterBySender && ctxMenu.item.from_email && (
+              <button className="pop-item" onClick={() => { const em = ctxMenu.item.from_email; setCtxMenu(null); props.onFilterBySender!(em); }}><Icon name="search" size={15} /> All from sender</button>
+            )}
+            <div className="pop-sep" />
             <button className="pop-item" onClick={() => { props.onOpen(ctxMenu.item); setCtxMenu(null); }}><Icon name="envelopeOpen" size={15} /> Open email</button>
             <button className="pop-item" onClick={() => { toggleSelect(ctxMenu.item.id); setCtxMenu(null); }}><Icon name="check" size={15} /> {selected.has(ctxMenu.item.id) ? 'Deselect' : 'Select'}</button>
-            <div className="pop-sep" />
             <button className="pop-item" onClick={() => { props.onAction([ctxMenu.item.id], ctxMenu.item.is_read ? 'unread' : 'read'); setCtxMenu(null); }}><Icon name={ctxMenu.item.is_read ? 'envelope' : 'envelopeOpen'} size={15} /> {ctxMenu.item.is_read ? 'Mark as unread' : 'Mark as read'}</button>
             <button className="pop-item" onClick={() => { props.onAction([ctxMenu.item.id], ctxMenu.item.is_starred ? 'unstar' : 'star'); setCtxMenu(null); }}><Icon name={ctxMenu.item.is_starred ? 'starFilled' : 'star'} size={15} /> {ctxMenu.item.is_starred ? 'Remove star' : 'Star'}</button>
-            <button className="pop-item" onClick={() => { props.onAction([ctxMenu.item.id], ctxMenu.item.is_important ? 'unimportant' : 'important'); setCtxMenu(null); }}><Icon name="tag" size={15} /> {ctxMenu.item.is_important ? 'Not important' : 'Mark important'}</button>
             <div className="pop-sep" />
             <button className="pop-item" onClick={() => { props.onAction([ctxMenu.item.id], 'archive'); props.onToast('Archived'); setCtxMenu(null); }}><Icon name="archive" size={15} /> Archive</button>
             <button className="pop-item" onClick={() => { props.onAction([ctxMenu.item.id], 'spam'); props.onToast('Reported as spam'); setCtxMenu(null); }}><Icon name="alert" size={15} /> Report spam</button>

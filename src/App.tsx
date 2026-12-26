@@ -549,7 +549,7 @@ export default function App() {
     void loadContactsMini();
   }, [loadContactsMini]);
 
-  const handleReply = useCallback((msg: ThreadMessage, mode: 'reply' | 'reply_all' | 'forward') => {
+  const handleReply = useCallback((msg: ThreadMessage, mode: 'reply' | 'reply_all' | 'forward', presetText?: string) => {
     const accs = summaryRef.current?.accounts || [];
     if (!accs.length) { setConnectOpen(true); return; }
     const acc = accs.find((a) => a.id === msg.account_id) || accs[0];
@@ -573,15 +573,35 @@ export default function App() {
     const original = msg.body_html
       ? msg.body_html
       : `<pre style="white-space:pre-wrap;font-family:inherit">${escapeHtml(msg.body_text || '')}</pre>`;
+    const leadHtml = presetText ? `<p>${escapeHtml(presetText)}</p><p><br></p>` : '<p><br></p>';
     let bodyHtml: string;
     if (mode === 'forward') {
-      bodyHtml = `<p><br></p>${sig}<br><div style="border-left:2px solid #c7d2e5;padding-left:12px;color:#5b6472">---------- Forwarded message ----------<br>From: ${escapeHtml(fromAddr.name ? `${fromAddr.name} <${fromAddr.email}>` : fromAddr.email)}<br>Date: ${escapeHtml(fullDateTime(msg.date))}<br>Subject: ${escapeHtml(msg.subject)}<br>To: ${escapeHtml(msg.to.map((t) => t.email).join(', '))}<br><br>${original}</div>`;
+      bodyHtml = `${leadHtml}${sig}<br><div style="border-left:2px solid #c7d2e5;padding-left:12px;color:#5b6472">---------- Forwarded message ----------<br>From: ${escapeHtml(fromAddr.name ? `${fromAddr.name} <${fromAddr.email}>` : fromAddr.email)}<br>Date: ${escapeHtml(fullDateTime(msg.date))}<br>Subject: ${escapeHtml(msg.subject)}<br>To: ${escapeHtml(msg.to.map((t) => t.email).join(', '))}<br><br>${original}</div>`;
     } else {
-      bodyHtml = `<p><br></p>${sig}${quoteBody(msg)}`;
+      bodyHtml = `${leadHtml}${sig}${quoteBody(msg)}`;
     }
     const references = mode === 'forward' ? undefined : [...(msg.references || []), msg.message_id].filter(Boolean).slice(-20);
     openCompose({ accountId: acc.id, mode, to, cc, bcc: [], subject, bodyHtml, inReplyTo: mode === 'forward' ? undefined : msg.message_id, references, messageId: msg.id });
   }, [openCompose]);
+
+  const createTaskFromEmail = useCallback(async (item: { id: number; account_id: number; subject: string; snippet?: string; from_name?: string; from_email?: string }) => {
+    try {
+      const title = (item.subject || 'Follow up on email').slice(0, 140);
+      const from = item.from_name || item.from_email || '';
+      const desc = `${from ? `From: ${from}\n` : ''}${item.snippet || ''}`.slice(0, 800);
+      await api('/api/tasks', { body: { accountId: item.account_id, messageId: item.id, title, description: desc, priority: 'normal' } });
+      void loadSummary();
+      toast('Added to Tasks', 'success');
+    } catch (e) {
+      toast(errorMessage(e), 'error');
+    }
+  }, [loadSummary, toast]);
+
+  const filterBySender = useCallback((email: string) => {
+    setView({ name: 'search', title: `From: ${email}` });
+    setQInput(email);
+    setSearch({ ...EMPTY_SEARCH, from: email });
+  }, []);
 
   const openDraft = useCallback((d: LocalDraft) => {
     openCompose({
@@ -1020,6 +1040,8 @@ export default function App() {
                 onRefresh={() => void loadList()}
                 onCopyOtp={(item) => void copyOtp(item)}
                 onAddAccount={() => setConnectOpen(true)}
+                onCreateTask={createTaskFromEmail}
+                onFilterBySender={filterBySender}
                 onToast={toast}
               />
               {thread ? (
@@ -1032,6 +1054,7 @@ export default function App() {
                   onAction={readerAction}
                   onReply={handleReply}
                   onReplaceMessage={(updated) => setThread((prev) => prev ? { ...prev, messages: prev.messages.map((m) => (m.id === updated.id ? { ...m, ...updated } : m)) } : prev)}
+                  onCreateTask={createTaskFromEmail}
                   onToggleLabel={toggleLabel}
                   onCreateLabel={createLabel}
                   toast={toast}

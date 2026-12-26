@@ -11,8 +11,9 @@ interface ReaderProps {
   folders: FolderInfo[];
   onClose: () => void;
   onAction: (messageIds: number[], action: string, value?: string) => Promise<void>;
-  onReply: (msg: ThreadMessage, mode: 'reply' | 'reply_all' | 'forward') => void;
+  onReply: (msg: ThreadMessage, mode: 'reply' | 'reply_all' | 'forward', presetText?: string) => void;
   onReplaceMessage: (msg: ThreadMessage) => void;
+  onCreateTask?: (msg: ThreadMessage) => Promise<void>;
   onToggleLabel: (messageIds: number[], labelId: number, add: boolean) => Promise<void>;
   onCreateLabel: (name: string) => Promise<Label | null>;
   toast: (msg: string) => void;
@@ -34,7 +35,7 @@ function snoozePresets(): { label: string; iso: string }[] {
   ];
 }
 
-export function Reader({ thread, settings, labels, folders, onClose, onAction, onReply, onReplaceMessage, onToggleLabel, onCreateLabel, toast }: ReaderProps) {
+export function Reader({ thread, settings, labels, folders, onClose, onAction, onReply, onReplaceMessage, onCreateTask, onToggleLabel, onCreateLabel, toast }: ReaderProps) {
   const messages = thread.messages;
   const last = messages[messages.length - 1];
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set([last.id]));
@@ -302,6 +303,22 @@ export function Reader({ thread, settings, labels, folders, onClose, onAction, o
             ))}
           </h1>
           <div className="reader-submeta tiny muted">{messages.length} message{messages.length === 1 ? '' : 's'} · {lastMsg?.account_email}</div>
+          <div className="reader-smart-bar">
+            <button
+              type="button"
+              className={`summary-btn ${lastMsg && summaryOpen.has(lastMsg.id) ? 'active' : ''}`}
+              onClick={() => { if (lastMsg) { setExpanded((p) => new Set(p).add(lastMsg.id)); void requestSummary(lastMsg); } }}
+            >
+              <Icon name="sparkles" size={14} />
+              <span>Summarize email</span>
+            </button>
+            {onCreateTask && lastMsg && (
+              <button type="button" className="smart-action-pill" onClick={() => void onCreateTask(lastMsg)}>
+                <Icon name="task" size={14} />
+                <span>Add to Tasks</span>
+              </button>
+            )}
+          </div>
         </div>
         {messages.map((m, idx) => {
           const isLast = idx === messages.length - 1;
@@ -446,6 +463,13 @@ export function Reader({ thread, settings, labels, folders, onClose, onAction, o
             </article>
           );
         })}
+        <div className="quick-reply-row" role="group" aria-label="Quick replies">
+          {['Received, thanks!', "I'll check and get back to you.", 'Looks good, approved!'].map((phrase) => (
+            <button key={phrase} type="button" className="quick-reply-chip" onClick={() => lastMsg && onReply(lastMsg, 'reply', phrase)}>
+              <Icon name="reply" size={12} /> {phrase}
+            </button>
+          ))}
+        </div>
         <div className="reply-bar">
           <button type="button" className="btn btn-outline" onClick={() => lastMsg && onReply(lastMsg, 'reply')}><Icon name="reply" size={17} /> Reply</button>
           <button type="button" className="btn btn-outline" onClick={() => lastMsg && onReply(lastMsg, 'reply_all')}><Icon name="replyAll" size={17} /> Reply all</button>
