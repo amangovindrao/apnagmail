@@ -44,6 +44,8 @@ interface Props {
   onToggleVip?: (email: string, name: string, isVip: boolean) => Promise<void>;
   onToggleMute?: (email: string, isMuted: boolean) => Promise<void>;
   onScheduleFollowUp?: (item: MailItem, days: number) => Promise<void>;
+  swipeRightAction?: 'archive' | 'trash' | 'read' | 'star';
+  swipeLeftAction?: 'archive' | 'trash' | 'read' | 'star';
   onToast: (msg: string) => void;
 }
 
@@ -64,7 +66,7 @@ function snoozePresets() {
 }
 
 export function MailPanel(props: Props) {
-  const { view, search, messages, total, selected, setSelected, viewMode, labels, folders, accounts, loading, loadingMore, hasMore, activeThreadId, filtersOpen, otpPreviews, vipEmails = [], mutedEmails = [] } = props;
+  const { view, search, messages, total, selected, setSelected, viewMode, labels, folders, accounts, loading, loadingMore, hasMore, activeThreadId, filtersOpen, otpPreviews, vipEmails = [], mutedEmails = [], swipeRightAction = 'archive', swipeLeftAction = 'trash' } = props;
   const vipSet = useMemo(() => new Set(vipEmails.map((e) => e.toLowerCase())), [vipEmails]);
   const mutedSet = useMemo(() => new Set(mutedEmails.map((e) => e.toLowerCase())), [mutedEmails]);
   const [popover, setPopover] = useState<'snooze' | 'label' | 'move' | 'more' | null>(null);
@@ -252,18 +254,22 @@ export function MailPanel(props: Props) {
     const dx = rec.dx;
     if (rec.mode === 'swipe' && Math.abs(dx) >= 76) {
       suppressClickUntilRef.current = Date.now() + 650;
-      const action = dx > 0 ? 'archive' : 'trash';
+      const chosen = dx > 0 ? swipeRightAction : swipeLeftAction;
+      const action = chosen === 'read' ? (item.is_read ? 'unread' : 'read') : chosen === 'star' ? (item.is_starred ? 'unstar' : 'star') : chosen;
+      const label = chosen === 'archive' ? 'Archived' : chosen === 'trash' ? 'Moved to Trash' : chosen === 'read' ? (item.is_read ? 'Marked unread' : 'Marked read') : (item.is_starred ? 'Star removed' : 'Starred');
       const row = rowRefs.current.get(item.id);
-      if (row) {
+      if (row && (chosen === 'archive' || chosen === 'trash')) {
         row.style.transition = 'transform 220ms cubic-bezier(0.22, 0.85, 0.3, 1), opacity 200ms ease';
         row.style.transform = `translate3d(${dx > 0 ? '115%' : '-115%'}, 0, 0)`;
         row.style.opacity = '0.25';
+      } else {
+        resetRowVisual(item.id, true);
       }
       try { navigator.vibrate?.(14); } catch { /* ignore */ }
       setTimeout(() => {
         props.onAction([item.id], action);
-        props.onToast(action === 'archive' ? 'Archived' : 'Moved to Trash');
-      }, 170);
+        props.onToast(label);
+      }, chosen === 'archive' || chosen === 'trash' ? 170 : 60);
     } else if (rec.mode === 'swipe') {
       suppressClickUntilRef.current = Date.now() + 450;
       resetRowVisual(item.id, true);
@@ -682,16 +688,16 @@ export function MailPanel(props: Props) {
                   ref={(el) => { if (el) bgArchiveRefs.current.set(m.id, el); else bgArchiveRefs.current.delete(m.id); }}
                   aria-hidden="true"
                 >
-                  <span className="swipe-pill"><Icon name="archive" size={18} /></span>
-                  <span>Archive</span>
+                  <span className="swipe-pill"><Icon name={swipeRightAction === 'trash' ? 'trash' : swipeRightAction === 'read' ? 'envelopeOpen' : swipeRightAction === 'star' ? 'starFilled' : 'archive'} size={18} /></span>
+                  <span>{swipeRightAction === 'trash' ? 'Trash' : swipeRightAction === 'read' ? 'Read' : swipeRightAction === 'star' ? 'Star' : 'Archive'}</span>
                 </div>
                 <div
                   className="swipe-bg swipe-trash"
                   ref={(el) => { if (el) bgTrashRefs.current.set(m.id, el); else bgTrashRefs.current.delete(m.id); }}
                   aria-hidden="true"
                 >
-                  <span>Trash</span>
-                  <span className="swipe-pill"><Icon name="trash" size={18} /></span>
+                  <span>{swipeLeftAction === 'archive' ? 'Archive' : swipeLeftAction === 'read' ? 'Read' : swipeLeftAction === 'star' ? 'Star' : 'Trash'}</span>
+                  <span className="swipe-pill"><Icon name={swipeLeftAction === 'archive' ? 'archive' : swipeLeftAction === 'read' ? 'envelopeOpen' : swipeLeftAction === 'star' ? 'starFilled' : 'trash'} size={18} /></span>
                 </div>
                 <div
                   role="listitem"

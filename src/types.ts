@@ -241,6 +241,8 @@ export interface ThreadMessage {
   labels: number[];
   folder_special?: string;
   summary?: EmailSummary | null;
+  trackersBlocked?: number;
+  trustWarning?: string | null;
 }
 
 export interface ThreadResponse {

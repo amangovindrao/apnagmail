@@ -637,8 +637,34 @@ api.get('/mail/thread/:threadId', requireAuth, asyncRoute(async (req, res) => {
     if (r.summary_json) {
       try { summary = JSON.parse(r.summary_json); } catch { summary = null; }
     }
+    // Tracker Shield: strip invisible 1x1 tracking pixels & known open-tracking beacons.
+    let bodyHtml = r.body_html || '';
+    let trackersBlocked = 0;
+    if (bodyHtml) {
+      bodyHtml = bodyHtml.replace(/<img\b[^>]*>/gi, (tag: string) => {
+        const isTiny = /\b(?:width|height)\s*=\s*["']?(?:0|1)(?:px)?["']?(?=[\s/>])/i.test(tag) ||
+          /style\s*=\s*["'][^"']*\b(?:width|height)\s*:\s*(?:0|1)px/i.test(tag) ||
+          /display\s*:\s*none|visibility\s*:\s*hidden/i.test(tag);
+        const isBeacon = /(?:\/track\/open|\/wf\/open|\/t\/open|mailtrack|list-manage\.com\/track|open\.substack\.com|sendgrid\.net\/wf|hubspotlinks|ct\.sendgrid|pixel\.|beacon\.|\/o\/[a-z0-9_-]{12,}\.gif)/i.test(tag);
+        if (isTiny || isBeacon) {
+          trackersBlocked += 1;
+          return '';
+        }
+        return tag;
+      });
+    }
+    // Sender Trust check: warn if Reply-To points to a completely different domain than From.
+    let trustWarning: string | null = null;
+    const fromDom = (String(r.from_email || '').split('@')[1] || '').toLowerCase();
+    const replyDom = (String(r.reply_to || '').match(/@([a-z0-9.-]+)/i)?.[1] || '').toLowerCase();
+    if (fromDom && replyDom && fromDom !== replyDom && !replyDom.endsWith(`.${fromDom}`) && !fromDom.endsWith(`.${replyDom}`)) {
+      trustWarning = `Reply-To domain (${replyDom}) differs from sender (${fromDom}). Verify before replying.`;
+    }
     return {
       ...r,
+      body_html: bodyHtml,
+      trackersBlocked,
+      trustWarning,
       summary,
       to: safeParse(r.to_json), cc: safeParse(r.cc_json), bcc: safeParse(r.bcc_json), references: safeParse(r.references_json),
       attachments: all('SELECT id, filename, content_type, size, is_inline FROM attachments WHERE message_id = ? ORDER BY id', r.id),

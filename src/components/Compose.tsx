@@ -118,6 +118,10 @@ export function Compose({ initial, accounts, contacts, undoSeconds, onClose, onS
   const [subject, setSubject] = useState(initial.subject);
   const [attachments, setAttachments] = useState<ComposeAttachment[]>(initial.attachments);
   const [draftId, setDraftId] = useState<number | null>(initial.id || null);
+  const [minimized, setMinimized] = useState(false);
+  const [attachWarning, setAttachWarning] = useState(false);
+  const [polishOpen, setPolishOpen] = useState(false);
+  const [polishing, setPolishing] = useState(false);
   const [showTemplates, setShowTemplates] = useState(false);
   const [templates, setTemplates] = useState<{ id: number; title: string; subject: string; bodyHtml: string }[]>([]);
   const [tplTitle, setTplTitle] = useState('');
@@ -301,9 +305,17 @@ export function Compose({ initial, accounts, contacts, undoSeconds, onClose, onS
     }
   }
 
-  function handleSendClick() {
+  function handleSendClick(bypassAttachWarn = false) {
     setError('');
     if (scheduleOpen && scheduleAt) return; // the schedule popover has its own button
+    // Pre-Send Safety Guard: gently catch missing attachment before sending!
+    const textBlob = `${subject} ${editorRef.current?.innerText || ''}`.toLowerCase();
+    const mentionsFile = /\b(attached|attachment|find attached|see attached|enclosed|attaching)\b/.test(textBlob);
+    if (!bypassAttachWarn && mentionsFile && attachments.length === 0) {
+      setAttachWarning(true);
+      return;
+    }
+    setAttachWarning(false);
     if (undoSeconds > 0) {
       setPendingSendAt(Date.now() + undoSeconds * 1000);
       setCountdown(undoSeconds);
@@ -311,6 +323,54 @@ export function Compose({ initial, accounts, contacts, undoSeconds, onClose, onS
       void doSend(undefined);
     }
   }
+
+  async function polishDraft(tone: 'formal' | 'concise' | 'friendly') {
+    const raw = (editorRef.current?.innerText || '').trim();
+    if (!raw) { onToast('Write your message first.'); return; }
+    setPolishing(true);
+    setPolishOpen(false);
+    try {
+      const r = await api<{ polished: string; source: string }>('/api/compose/polish', { body: { text: raw, tone } });
+      if (editorRef.current && r.polished) {
+        editorRef.current.innerHTML = r.polished.split(/\n+/).map((l) => `<p>${l.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>`).join('');
+        markDirty();
+        setBodyVersion((v) => v + 1);
+        onToast(`Polished (${tone} · ${r.source === 'ai' ? 'AI' : 'Smart'})`);
+      }
+    } catch (e) { onToast(errorMessage(e)); } finally { setPolishing(false); }
+  }
+
+  function applyBlock(tag: string) {
+    editorRef.current?.focus();
+    try { document.execCommand('formatBlock', false, tag); } catch { /* ignore */ }
+    markDirty(); setBodyVersion((v) => v + 1);
+  }
+
+  function applyFontSize(size: string) {
+    editorRef.current?.focus();
+    try { document.execCommand('fontSize', false, size); } catch { /* ignore */ }
+    markDirty(); setBodyVersion((v) => v + 1);
+  }
+
+  function onEditorKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    const mod = e.ctrlKey || e.metaKey;
+    if (!mod) return;
+    const k = e.key.toLowerCase();
+    if (k === 'b') { e.preventDefault(); exec('bold'); }
+    else if (k === 'i') { e.preventDefault(); exec('italic'); }
+    else if (k === 'u') { e.preventDefault(); exec('underline'); }
+    else if (k === 'k') { e.preventDefault(); e.stopPropagation(); addLink(); }
+    else if (k === 'enter') { e.preventDefault(); handleSendClick(); }
+    else if (e.shiftKey && (k === '7' || e.key === '&')) { e.preventDefault(); exec('insertOrderedList'); }
+    else if (e.shiftKey && (k === '8' || e.key === '*')) { e.preventDefault(); exec('insertUnorderedList'); }
+  }
+
+  const externalDomainWarn = useMemo(() => {
+    if (initial.mode !== 'reply_all' || !account?.email) return '';
+    const ownDom = account.email.split('@')[1]?.toLowerCase();
+    const others = [...to, ...cc].filter((a) => ownDom && !a.email.toLowerCase().endsWith(`@${ownDom}`));
+    return others.length > 0 ? `${others.length} external recipient${others.length === 1 ? '' : 's'} included` : '';
+  }, [initial.mode, account, to, cc]);
 
   async function handleClose() {
     if (sendingRef.current) return;
@@ -388,6 +448,20 @@ export function Compose({ initial, accounts, contacts, undoSeconds, onClose, onS
     return contacts.filter((c) => c.email).slice(0, 200);
   }, [contacts]);
 
+  if (minimized) {
+    return (
+      <div className="compose-dock" role="region" aria-label="Minimized draft">
+        <button type="button" className="compose-dock-open" onClick={() => setMinimized(false)}>
+          <span className="acct-dot" style={{ background: account?.color || '#1a73e8' }} />
+          <strong>{subject.trim() || title}</strong>
+          <span className="tiny muted">{to.length ? `To ${to[0].name || to[0].email}` : 'Draft'}</span>
+        </button>
+        <button type="button" className="icon-btn tiny-btn" onClick={() => setMinimized(false)} aria-label="Expand draft"><Icon name="chevronDown" size={16} className="rot180" /></button>
+        <button type="button" className="icon-btn tiny-btn" onClick={() => void handleClose()} aria-label="Save and close"><Icon name="close" size={16} /></button>
+      </div>
+    );
+  }
+
   return (
     <div className="compose-overlay" role="dialog" aria-label={title}>
       <datalist id="apna-contacts">
@@ -396,7 +470,10 @@ export function Compose({ initial, accounts, contacts, undoSeconds, onClose, onS
       <div className="compose-panel">
         <div className="compose-head">
           <span className="compose-title">{title}</span>
-          <button type="button" className="icon-btn" onClick={() => void handleClose()} aria-label="Save and close"><Icon name="close" /></button>
+          <div className="compose-head-actions">
+            <button type="button" className="icon-btn" onClick={() => setMinimized(true)} title="Minimize draft" aria-label="Minimize draft"><span className="minimize-bar" /></button>
+            <button type="button" className="icon-btn" onClick={() => void handleClose()} aria-label="Save and close"><Icon name="close" /></button>
+          </div>
         </div>
         <div className="compose-fields">
           <div className="addr-row from-row">
@@ -424,14 +501,50 @@ export function Compose({ initial, accounts, contacts, undoSeconds, onClose, onS
           </div>
         </div>
         <div className="editor-toolbar">
-          {TOOLS.map((t) => (
-            <button type="button" key={t.cmd} className="icon-btn" title={t.title} aria-label={t.title} onMouseDown={(e) => e.preventDefault()} onClick={() => exec(t.cmd)}><Icon name={t.icon} size={17} /></button>
-          ))}
-          <button type="button" className="icon-btn" title="Insert link" aria-label="Insert link" onMouseDown={(e) => e.preventDefault()} onClick={addLink}><Icon name="link" size={17} /></button>
-          <button type="button" className="icon-btn" title="Insert image inline" aria-label="Insert image inline" onMouseDown={(e) => e.preventDefault()} onClick={() => imageInputRef.current?.click()}><Icon name="image" size={17} /></button>
+          <select className="fmt-select" aria-label="Text style" defaultValue="P" onChange={(e) => { applyBlock(e.target.value); }}>
+            <option value="P">Normal</option>
+            <option value="H1">Heading 1</option>
+            <option value="H2">Heading 2</option>
+            <option value="H3">Heading 3</option>
+            <option value="BLOCKQUOTE">Quote</option>
+          </select>
+          <select className="fmt-select" aria-label="Text size" defaultValue="3" onChange={(e) => { applyFontSize(e.target.value); }}>
+            <option value="2">Small</option>
+            <option value="3">Normal</option>
+            <option value="4">Large</option>
+            <option value="6">Huge</option>
+          </select>
           <span className="toolbar-sep" />
+          {TOOLS.map((t) => (
+            <button type="button" key={t.cmd} className="icon-btn" title={`${t.title}`} aria-label={t.title} onMouseDown={(e) => e.preventDefault()} onClick={() => exec(t.cmd)}><Icon name={t.icon} size={17} /></button>
+          ))}
+          <button type="button" className="icon-btn fmt-strike" title="Strikethrough" aria-label="Strikethrough" onMouseDown={(e) => e.preventDefault()} onClick={() => exec('strikeThrough')}>S</button>
+          <label className="color-pick-btn" title="Text color" aria-label="Text color" onMouseDown={(e) => e.stopPropagation()}>
+            <span>A</span>
+            <input type="color" defaultValue="#1a73e8" onChange={(e) => exec('foreColor', e.target.value)} />
+          </label>
+          <button type="button" className="icon-btn" title="Clear formatting" aria-label="Clear formatting" onMouseDown={(e) => e.preventDefault()} onClick={() => exec('removeFormat')}><Icon name="close" size={14} /></button>
+          <span className="toolbar-sep" />
+          <button type="button" className="icon-btn" title="Insert link (Ctrl+K)" aria-label="Insert link" onMouseDown={(e) => e.preventDefault()} onClick={addLink}><Icon name="link" size={17} /></button>
+          <button type="button" className="icon-btn" title="Insert image inline" aria-label="Insert image inline" onMouseDown={(e) => e.preventDefault()} onClick={() => imageInputRef.current?.click()}><Icon name="image" size={17} /></button>
           <button type="button" className="icon-btn" title="Attach files" aria-label="Attach files" onMouseDown={(e) => e.preventDefault()} onClick={() => attachInputRef.current?.click()}><Icon name="paperclip" size={17} /></button>
           <span className="toolbar-grow" />
+          <div className="pop-anchor">
+            <button type="button" className={`icon-btn ${polishOpen ? 'active' : ''}`} title="Polish tone & grammar" aria-label="Polish tone" disabled={polishing} onMouseDown={(e) => e.preventDefault()} onClick={() => setPolishOpen((v) => !v)}>
+              {polishing ? <Spinner size={14} /> : <Icon name="sparkles" size={17} />}
+            </button>
+            {polishOpen && (
+              <>
+                <div className="pop-backdrop" onClick={() => setPolishOpen(false)} />
+                <div className="popover polish-pop">
+                  <strong>Polish draft</strong>
+                  <button type="button" className="pop-item" onClick={() => void polishDraft('formal')}>Professional &amp; formal</button>
+                  <button type="button" className="pop-item" onClick={() => void polishDraft('concise')}>Short &amp; concise</button>
+                  <button type="button" className="pop-item" onClick={() => void polishDraft('friendly')}>Warm &amp; friendly</button>
+                </div>
+              </>
+            )}
+          </div>
           <button type="button" className={`icon-btn ${showTemplates ? 'active' : ''}`} title="Saved templates & snippets" aria-label="Templates" onMouseDown={(e) => e.preventDefault()} onClick={() => { const next = !showTemplates; setShowTemplates(next); if (next) void loadTemplates(); }}><Icon name="file" size={17} /></button>
           <button type="button" className="icon-btn" title="Contacts" aria-label="Contacts" onMouseDown={(e) => e.preventDefault()} onClick={() => setShowContacts((v) => !v)}><Icon name="users" size={17} /></button>
         </div>
@@ -476,6 +589,7 @@ export function Compose({ initial, accounts, contacts, undoSeconds, onClose, onS
           role="textbox"
           aria-multiline="true"
           aria-label="Message body"
+          onKeyDown={onEditorKeyDown}
           onInput={() => { markDirty(); setBodyVersion((v) => v + 1); }}
           onPaste={(e) => {
             // Paste as plain text to keep the message clean and safe.
@@ -498,11 +612,22 @@ export function Compose({ initial, accounts, contacts, undoSeconds, onClose, onS
             )}
           </div>
         )}
+        {externalDomainWarn && (
+          <div className="compose-safety-bar warn"><Icon name="alert" size={14} /> <span>Reply All · {externalDomainWarn}</span></div>
+        )}
+        {attachWarning && (
+          <div className="compose-safety-bar">
+            <Icon name="paperclip" size={15} />
+            <span>You mentioned an attachment, but no file is attached.</span>
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => { setAttachWarning(false); attachInputRef.current?.click(); }}>Attach file</button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => handleSendClick(true)}>Send anyway</button>
+          </div>
+        )}
         {error && <div className="compose-error" role="alert"><Icon name="alert" size={16} /> <div>{error}</div></div>}
         <div className="compose-foot">
           <div className="compose-send-group">
-            <button type="button" className="btn btn-primary" onClick={handleSendClick} disabled={sending || !!pendingSendAt}>
-              {sending ? <Spinner size={15} /> : <Icon name="send" size={16} />} {pendingSendAt ? sendLabel : sendLabel}
+            <button type="button" className="btn btn-primary" style={account?.color ? { boxShadow: `0 0 0 2px ${account.color}55` } : undefined} onClick={() => handleSendClick(false)} disabled={sending || !!pendingSendAt} title={`Sending from ${account?.email || ''} (Ctrl+Enter)`}>
+              {sending ? <Spinner size={15} /> : <Icon name="send" size={16} />} {sendLabel}
             </button>
             <button type="button" className="btn btn-primary btn-caret" aria-label="Schedule send" title="Schedule send" onClick={() => setScheduleOpen((v) => !v)} disabled={sending || !!pendingSendAt}>
               <Icon name="chevronDown" size={15} />

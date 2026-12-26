@@ -152,6 +152,39 @@ export async function processMessage(messageId: number, opts: ProcessOpts): Prom
   }
   if (important !== !!msg.is_important) run('UPDATE messages SET is_important = 1 WHERE id = ?', msg.id);
 
+  // ----- Auto-Rules (User-defined 1-tap inbox rules) -----
+  if (opts.isNew && inInbox && !isFromSelf) {
+    const rules = all<{ id: number; match_type: string; match_value: string; action_type: string; action_value: string }>(
+      'SELECT id, match_type, match_value, action_type, action_value FROM auto_rules WHERE user_id = ?',
+      account.user_id,
+    );
+    const subjLower = (msg.subject || '').toLowerCase();
+    for (const rule of rules) {
+      const mv = (rule.match_value || '').toLowerCase();
+      const matched =
+        (rule.match_type === 'from' && senderLower === mv) ||
+        (rule.match_type === 'domain' && senderLower.endsWith(`@${mv.replace(/^@/, '')}`)) ||
+        (rule.match_type === 'subject' && subjLower.includes(mv));
+      if (!matched) continue;
+      if (rule.action_type === 'archive') run('UPDATE messages SET is_archived = 1, updated_at = ? WHERE id = ?', nowIso(), msg.id);
+      else if (rule.action_type === 'important') { important = true; run('UPDATE messages SET is_important = 1, updated_at = ? WHERE id = ?', nowIso(), msg.id); }
+      else if (rule.action_type === 'star') run('UPDATE messages SET is_starred = 1, updated_at = ? WHERE id = ?', nowIso(), msg.id);
+      else if (rule.action_type === 'read') run('UPDATE messages SET is_read = 1, updated_at = ? WHERE id = ?', nowIso(), msg.id);
+      else if (rule.action_type === 'trash') {
+        const tf = get<{ path: string }>("SELECT path FROM folders WHERE account_id = ? AND special_use = 'trash' LIMIT 1", msg.account_id);
+        if (tf) run('UPDATE OR IGNORE messages SET folder_path = ?, updated_at = ? WHERE id = ?', tf.path, nowIso(), msg.id);
+      } else if (rule.action_type === 'label' && rule.action_value) {
+        const lbl = get<{ id: number }>('SELECT id FROM labels WHERE user_id = ? AND lower(name) = lower(?)', account.user_id, rule.action_value);
+        if (lbl) run('INSERT OR IGNORE INTO message_labels (message_id, label_id) VALUES (?, ?)', msg.id, lbl.id);
+      } else if (rule.action_type === 'task') {
+        run(
+          'INSERT INTO tasks (user_id, account_id, message_id, title, description, priority, status, source, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
+          account.user_id, msg.account_id, msg.id, (msg.subject || 'Follow up').slice(0, 140), (msg.snippet || '').slice(0, 400), 'normal', 'confirmed', 'rule', nowIso(), nowIso(),
+        );
+      }
+    }
+  }
+
   // ----- New mail notification -----
   if (opts.isNew && opts.notify !== false && inInbox && !isFromSelf) {
     const sender = msg.from_name || msg.from_email;

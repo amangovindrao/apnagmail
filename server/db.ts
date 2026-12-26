@@ -398,6 +398,28 @@ CREATE TABLE IF NOT EXISTS follow_ups (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_followups_user ON follow_ups(user_id, status, remind_at);
+
+CREATE TABLE IF NOT EXISTS auto_rules (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  match_type TEXT NOT NULL DEFAULT 'from',
+  match_value TEXT NOT NULL,
+  action_type TEXT NOT NULL,
+  action_value TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rules_user ON auto_rules(user_id);
+
+CREATE TABLE IF NOT EXISTS email_notes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  thread_id TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'none',
+  note TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL,
+  UNIQUE(user_id, thread_id)
+);
+CREATE INDEX IF NOT EXISTS idx_notes_user ON email_notes(user_id, thread_id);
 `);
 
 export const nowIso = () => new Date().toISOString();

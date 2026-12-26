@@ -6,6 +6,7 @@ import { api } from './routes/api.ts';
 import { organize } from './routes/organize.ts';
 import { domains } from './routes/domains.ts';
 import { extras } from './routes/extras.ts';
+import { power } from './routes/power.ts';
 import { bootEngine, shutdownEngine } from './mail/engine.ts';
 import { allowedOrigins } from './auth.ts';
 import { db } from './db.ts';
@@ -66,6 +67,7 @@ app.use('/api', api);
 app.use('/api', domains);
 app.use('/api', organize);
 app.use('/api', extras);
+app.use('/api', power);
 
 // API 404 (never fall through to the SPA for unknown API routes).
 app.use('/api', (_req, res) => { res.status(404).json({ error: 'Not found' }); });

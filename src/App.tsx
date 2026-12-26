@@ -11,7 +11,9 @@ import { MailLoader, SentCelebration, SplashScreen, type SentEvent } from './com
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette';
 import { AppLockScreen } from './components/AppLock';
 import { ContactsView, DraftsView, ImportantHub, MeetingsView, OtpView, ScheduledView, TasksView } from './views/OrganizeViews';
+import { AttachmentsView, InvoicesView, SweepView } from './views/PowerViews';
 import { SettingsView } from './views/SettingsView';
+import { enqueueOutbox, flushOutbox } from './lib/outbox';
 import { EMPTY_SEARCH, type Account, type Address, type AppNotification, type Label, type LocalDraft, type MailItem, type MailListResponse, type SearchState, type Settings, type Summary, type ThreadMessage, type ThreadResponse, type User, type ViewState } from './types';
 import { copyText, escapeHtml, fullDateTime, quoteBody, senderName, timeAgo } from './lib/format';
 import { refreshPushSubscription } from './lib/push';
@@ -95,6 +97,9 @@ export default function App() {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [lockEnabled, setLockEnabled] = useState(false);
   const [locked, setLocked] = useState(false);
+  const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
+  const [swipeRightAction, setSwipeRightAction] = useState<'archive' | 'trash' | 'read' | 'star'>(() => ((typeof localStorage !== 'undefined' && localStorage.getItem('apna_swipe_right')) as any) || 'archive');
+  const [swipeLeftAction, setSwipeLeftAction] = useState<'archive' | 'trash' | 'read' | 'star'>(() => ((typeof localStorage !== 'undefined' && localStorage.getItem('apna_swipe_left')) as any) || 'trash');
   const lockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lockAutoMinRef = useRef<number>(15);
   const meRef = useRef<Me | null>(null);
@@ -455,6 +460,11 @@ export default function App() {
   const act = useCallback(async (ids: number[], action: string, value?: string) => {
     if (!ids.length) return;
     applyOptimistic(ids, action);
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      enqueueOutbox({ path: '/api/mail/action', method: 'POST', body: { ids, action, value }, label: `${action} (${ids.length})` });
+      toast('Saved offline — will sync automatically when online', 'info');
+      return;
+    }
     try {
       await api('/api/mail/action', { body: { ids, action, value } });
       if (['archive', 'trash', 'spam', 'delete', 'snooze', 'move', 'inbox'].includes(action) && threadRef.current) {
@@ -675,6 +685,32 @@ export default function App() {
       window.removeEventListener('keydown', reset);
     };
   }, [lockEnabled, locked]);
+
+  // Listen for custom swipe preference changes & offline/online outbox flushing
+  useEffect(() => {
+    const syncSwipe = () => {
+      setSwipeRightAction(((localStorage.getItem('apna_swipe_right') as any) || 'archive'));
+      setSwipeLeftAction(((localStorage.getItem('apna_swipe_left') as any) || 'trash'));
+    };
+    const onOnline = () => {
+      setIsOnline(true);
+      void flushOutbox().then((n) => {
+        if (n > 0) {
+          toast(`Synced ${n} offline change${n === 1 ? '' : 's'}`, 'success');
+          void reloadAll(true);
+        }
+      });
+    };
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('apna-swipe-changed', syncSwipe);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('apna-swipe-changed', syncSwipe);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [toast]);
 
   const openDraft = useCallback((d: LocalDraft) => {
     openCompose({
@@ -921,6 +957,15 @@ export default function App() {
           <button className={`nav-item sub ${view.name === 'contacts' ? 'active' : ''}`} onClick={() => { setFocusId(null); go('contacts'); }}>
             <span className="nav-glyph"><Icon name="users" size={17} /></span><span className="nav-label">Contacts</span>
           </button>
+          <button className={`nav-item sub ${view.name === 'attachments' ? 'active' : ''}`} onClick={() => { setFocusId(null); go('attachments'); }}>
+            <span className="nav-glyph"><Icon name="paperclip" size={17} /></span><span className="nav-label">Attachments</span>
+          </button>
+          <button className={`nav-item sub ${view.name === 'invoices' ? 'active' : ''}`} onClick={() => { setFocusId(null); go('invoices'); }}>
+            <span className="nav-glyph"><Icon name="file" size={17} /></span><span className="nav-label">Invoices &amp; Receipts</span>
+          </button>
+          <button className={`nav-item sub ${view.name === 'sweep' ? 'active' : ''}`} onClick={() => { setFocusId(null); go('sweep'); }}>
+            <span className="nav-glyph"><Icon name="trash" size={17} /></span><span className="nav-label">Cleanup &amp; Sweep</span>
+          </button>
         </div>
 
         <div className="nav-section">
@@ -1074,6 +1119,10 @@ export default function App() {
           </div>
         </header>
 
+        {!isOnline && (
+          <div className="offline-bar" role="status"><Icon name="wifiOff" size={14} /> Offline — actions are queued and will sync automatically when you reconnect.</div>
+        )}
+
         <div className="content">
           {isMailView ? (
             <div className={`workspace ${thread ? 'with-reader' : ''}`}>
@@ -1124,6 +1173,8 @@ export default function App() {
                 onToggleVip={toggleVip}
                 onToggleMute={toggleMute}
                 onScheduleFollowUp={scheduleFollowUp}
+                swipeRightAction={swipeRightAction}
+                swipeLeftAction={swipeLeftAction}
                 onToast={toast}
               />
               {thread ? (
@@ -1158,6 +1209,12 @@ export default function App() {
             <MeetingsView refreshTick={refreshTick} focusId={focusId} onOpenEmail={(id) => void openEmailById(id)} onChanged={() => void reloadAll(true)} toast={toast} />
           ) : view.name === 'contacts' ? (
             <ContactsView refreshTick={refreshTick} onComposeTo={(email, name) => openCompose({ to: [{ email, name }] })} onOpenEmail={(id) => void openEmailById(id)} toast={toast} />
+          ) : view.name === 'attachments' ? (
+            <AttachmentsView refreshTick={refreshTick} onOpenEmail={(id) => void openEmailById(id)} onChanged={() => void reloadAll(true)} toast={toast} />
+          ) : view.name === 'invoices' ? (
+            <InvoicesView refreshTick={refreshTick} onOpenEmail={(id) => void openEmailById(id)} onChanged={() => void reloadAll(true)} toast={toast} />
+          ) : view.name === 'sweep' ? (
+            <SweepView refreshTick={refreshTick} onOpenEmail={(id) => void openEmailById(id)} onChanged={() => void reloadAll(true)} toast={toast} />
           ) : view.name === 'drafts' ? (
             <DraftsView refreshTick={refreshTick} onOpenDraft={openDraft} toast={toast} />
           ) : view.name === 'scheduled' ? (
@@ -1302,6 +1359,9 @@ export default function App() {
           { id: 'sent', label: 'Go to Sent', group: 'Navigate', icon: 'send', run: () => go('sent') },
           { id: 'drafts', label: 'Go to Drafts', group: 'Navigate', icon: 'file', run: () => go('drafts') },
           { id: 'contacts', label: 'Go to Contacts', group: 'Navigate', icon: 'users', run: () => go('contacts') },
+          { id: 'attachments', label: 'Attachments Hub (all files)', group: 'Navigate', icon: 'paperclip', keywords: 'pdf image doc file', run: () => go('attachments') },
+          { id: 'invoices', label: 'Invoices & Receipts Vault', group: 'Navigate', icon: 'file', keywords: 'bill payment tax gst csv', run: () => go('invoices') },
+          { id: 'sweep', label: 'Cleanup & Smart Sweep', group: 'Action', icon: 'trash', keywords: 'clean otp storage bulk', run: () => go('sweep') },
           { id: 'settings', label: 'Open Settings', group: 'Navigate', icon: 'settings', run: () => go('settings') },
           ...accounts.map((a): PaletteCommand => ({
             id: `acct-${a.id}`, label: `Mailbox: ${a.email}`, hint: a.status, group: 'Accounts', icon: 'envelope', run: () => selectAccount(a.id),

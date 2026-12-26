@@ -269,6 +269,10 @@ function AppearanceTab({ user, settings, updateSettings, onToast }: { user: User
     catch { return [user.timezone, 'UTC']; }
   }, [user.timezone]);
   const [name, setName] = useState(user.name);
+  const [swipeRight, setSwipeRight] = useState(() => localStorage.getItem('apna_swipe_right') || 'archive');
+  const [swipeLeft, setSwipeLeft] = useState(() => localStorage.getItem('apna_swipe_left') || 'trash');
+  const [rules, setRules] = useState<{ id: number; matchType: string; matchValue: string; actionType: string }[]>([]);
+  useEffect(() => { api<{ rules: any[] }>('/api/rules').then((r) => setRules(r.rules || [])).catch(() => {}); }, []);
 
   return (
     <div>
@@ -306,6 +310,18 @@ function AppearanceTab({ user, settings, updateSettings, onToast }: { user: User
           </select>
         </div>
         <div className="setting-row">
+          <div><strong>Swipe right action (mobile)</strong><p className="tiny muted">Choose what happens when you slide an email right.</p></div>
+          <select value={swipeRight} onChange={(e) => { setSwipeRight(e.target.value); try { localStorage.setItem('apna_swipe_right', e.target.value); } catch {} window.dispatchEvent(new Event('apna-swipe-changed')); onToast('Swipe right updated'); }} aria-label="Swipe right action">
+            <option value="archive">Archive</option><option value="trash">Trash</option><option value="read">Mark read/unread</option><option value="star">Star</option>
+          </select>
+        </div>
+        <div className="setting-row">
+          <div><strong>Swipe left action (mobile)</strong><p className="tiny muted">Choose what happens when you slide an email left.</p></div>
+          <select value={swipeLeft} onChange={(e) => { setSwipeLeft(e.target.value); try { localStorage.setItem('apna_swipe_left', e.target.value); } catch {} window.dispatchEvent(new Event('apna-swipe-changed')); onToast('Swipe left updated'); }} aria-label="Swipe left action">
+            <option value="trash">Trash</option><option value="archive">Archive</option><option value="read">Mark read/unread</option><option value="star">Star</option>
+          </select>
+        </div>
+        <div className="setting-row">
           <div><strong>Undo send delay</strong><p className="tiny muted">Seconds to cancel a send before it leaves your outbox. Set to 0 to send immediately.</p></div>
           <select value={settings.undoSeconds} onChange={(e) => void updateSettings({ undoSeconds: Number(e.target.value) })} aria-label="Undo send delay">
             <option value={0}>Off</option><option value={5}>5 seconds</option><option value={8}>8 seconds</option><option value={15}>15 seconds</option><option value={30}>30 seconds</option>
@@ -315,6 +331,29 @@ function AppearanceTab({ user, settings, updateSettings, onToast }: { user: User
           <div><strong>Load external images automatically</strong><p className="tiny muted">Off by default to prevent sender tracking pixels from disclosing your IP address and open times.</p></div>
           <Toggle checked={settings.loadRemoteImages === true} onChange={(v) => void updateSettings({ loadRemoteImages: v })} label="Load external images automatically" />
         </div>
+      </div>
+      <div className="settings-card">
+        <h3>Auto-Rules</h3>
+        <p className="muted">Automatically organize incoming emails. Create rules in 1 tap using the <strong>Rule</strong> button inside any email.</p>
+        {rules.length === 0 ? (
+          <p className="tiny muted">No auto-rules created yet.</p>
+        ) : rules.map((r) => (
+          <div className="setting-row" key={r.id}>
+            <div>
+              <strong>{r.matchType}: {r.matchValue}</strong>
+              <p className="tiny muted">Action: {r.actionType}</p>
+            </div>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={async () => {
+                await api(`/api/rules/${r.id}`, { method: 'DELETE' });
+                setRules((prev) => prev.filter((x) => x.id !== r.id));
+                onToast('Rule deleted');
+              }}
+            >Delete</button>
+          </div>
+        ))}
       </div>
     </div>
   );

@@ -60,7 +60,58 @@ export function Reader({ thread, settings, labels, folders, onClose, onAction, o
   const [copiedSummaryId, setCopiedSummaryId] = useState<number | null>(null);
   const [followUpOpen, setFollowUpOpen] = useState(false);
   const [unsubBusy, setUnsubBusy] = useState(false);
+  const [threadCatchUp, setThreadCatchUp] = useState<{ tldr: string; bullets: string[]; participants: string[]; messageCount: number } | null>(null);
+  const [catchUpLoading, setCatchUpLoading] = useState(false);
+  const [noteStatus, setNoteStatus] = useState<'none' | 'needs_reply' | 'waiting' | 'done'>('none');
+  const [noteText, setNoteText] = useState('');
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [noteSaving, setNoteSaving] = useState(false);
+  const [ruleOpen, setRuleOpen] = useState(false);
+  const [translatedText, setTranslatedText] = useState<Record<number, string>>({});
   const bodyRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setThreadCatchUp(null);
+    setNoteOpen(false);
+    setRuleOpen(false);
+    setTranslatedText({});
+    api<{ note: { status: any; note: string } }>(`/api/mail/note/${encodeURIComponent(thread.threadId)}`)
+      .then((r) => { setNoteStatus(r.note?.status || 'none'); setNoteText(r.note?.note || ''); })
+      .catch(() => {});
+  }, [thread.threadId]);
+
+  async function saveNote(statusVal = noteStatus, textVal = noteText) {
+    setNoteSaving(true);
+    try {
+      await api(`/api/mail/note/${encodeURIComponent(thread.threadId)}`, { method: 'PUT', body: { status: statusVal, note: textVal } });
+      setNoteStatus(statusVal); setNoteText(textVal);
+      toast('Private note saved');
+    } catch (e) { toast(errorMessage(e)); } finally { setNoteSaving(false); }
+  }
+
+  async function loadThreadCatchUp() {
+    setCatchUpLoading(true);
+    try {
+      const r = await api<any>('/api/mail/thread-summary', { body: { threadId: thread.threadId } });
+      setThreadCatchUp({ ...r.summary, participants: r.participants || [], messageCount: r.messageCount });
+    } catch (e) { toast(errorMessage(e)); } finally { setCatchUpLoading(false); }
+  }
+
+  async function createRule(matchType: 'from' | 'domain', matchValue: string, actionType: 'archive' | 'important' | 'trash' | 'task') {
+    setRuleOpen(false);
+    try {
+      await api('/api/rules', { body: { matchType, matchValue, actionType } });
+      toast(`Auto-rule created: future mail from ${matchValue} → ${actionType}`);
+    } catch (e) { toast(errorMessage(e)); }
+  }
+
+  async function translateMsg(m: ThreadMessage) {
+    try {
+      const r = await api<{ translated: string | null; fallbackUrl?: string; mode: string }>('/api/mail/translate', { body: { messageId: m.id, targetLang: 'English' } });
+      if (r.translated) setTranslatedText((prev) => ({ ...prev, [m.id]: r.translated! }));
+      else if (r.fallbackUrl) window.open(r.fallbackUrl, '_blank', 'noopener,noreferrer');
+    } catch (e) { toast(errorMessage(e)); }
+  }
 
   const isSenderVip = (email: string) => vipEmails.includes(email.toLowerCase());
   const isSenderMuted = (email: string) => mutedEmails.includes(email.toLowerCase());
@@ -384,6 +435,36 @@ export function Reader({ thread, settings, labels, folders, onClose, onAction, o
                 <span>{isSenderMuted(lastMsg.from_email) ? 'Muted' : 'Mute'}</span>
               </button>
             )}
+            {messages.length >= 2 && (
+              <button type="button" className="smart-action-pill" disabled={catchUpLoading} onClick={() => void loadThreadCatchUp()}>
+                <Icon name="sparkles" size={13} />
+                <span>{catchUpLoading ? 'Summarizing thread…' : `Catch up (${messages.length})`}</span>
+              </button>
+            )}
+            <button type="button" className={`smart-action-pill ${noteStatus !== 'none' || noteText ? 'vip-on' : ''}`} onClick={() => setNoteOpen((v) => !v)}>
+              <Icon name="edit" size={13} />
+              <span>{noteStatus === 'needs_reply' ? 'Needs reply' : noteStatus === 'waiting' ? 'Waiting' : noteStatus === 'done' ? 'Done' : 'Note'}</span>
+            </button>
+            {lastMsg && (
+              <div className="pop-anchor">
+                <button type="button" className="smart-action-pill" onClick={() => setRuleOpen((v) => !v)}>
+                  <Icon name="filter" size={13} />
+                  <span>Rule</span>
+                </button>
+                {ruleOpen && (
+                  <>
+                    <div className="pop-backdrop" onClick={() => setRuleOpen(false)} />
+                    <div className="popover">
+                      <strong>Auto-rule for {lastMsg.from_email.split('@')[0]}</strong>
+                      <button className="pop-item" onClick={() => void createRule('from', lastMsg.from_email, 'archive')}>Always archive</button>
+                      <button className="pop-item" onClick={() => void createRule('from', lastMsg.from_email, 'important')}>Always mark important</button>
+                      <button className="pop-item" onClick={() => void createRule('from', lastMsg.from_email, 'task')}>Always add to Tasks</button>
+                      <button className="pop-item danger" onClick={() => void createRule('from', lastMsg.from_email, 'trash')}>Always trash</button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
             {lastMsg && !!lastMsg.list_unsubscribe && (
               <button type="button" className="smart-action-pill" disabled={unsubBusy} onClick={() => void handleUnsubscribe(lastMsg)}>
                 <Icon name="external" size={13} />
@@ -391,6 +472,30 @@ export function Reader({ thread, settings, labels, folders, onClose, onAction, o
               </button>
             )}
           </div>
+          {noteOpen && (
+            <div className="private-note-card">
+              <div className="note-status-row">
+                <span className="tiny muted">Private status (never sent):</span>
+                {([['none', 'None'], ['needs_reply', 'Needs reply'], ['waiting', 'Waiting'], ['done', 'Done']] as const).map(([val, lbl]) => (
+                  <button key={val} type="button" className={`peek-chip ${noteStatus === val ? 'active' : ''}`} onClick={() => { setNoteStatus(val); void saveNote(val, noteText); }}>{lbl}</button>
+                ))}
+              </div>
+              <div className="note-edit-row">
+                <input value={noteText} onChange={(e) => setNoteText(e.target.value)} placeholder="Add a private note for this conversation…" maxLength={1000} />
+                <button type="button" className="btn btn-primary btn-sm" disabled={noteSaving} onClick={() => void saveNote(noteStatus, noteText)}>Save</button>
+              </div>
+            </div>
+          )}
+          {threadCatchUp && (
+            <div className="summary-card thread-catchup-card">
+              <div className="summary-card-head">
+                <strong><Icon name="sparkles" size={14} /> Thread Catch-Up ({threadCatchUp.messageCount} messages)</strong>
+                <button type="button" className="icon-btn tiny-btn" onClick={() => setThreadCatchUp(null)} aria-label="Hide catch-up"><Icon name="close" size={14} /></button>
+              </div>
+              <p className="summary-tldr">{threadCatchUp.tldr}</p>
+              <ul className="summary-bullets">{threadCatchUp.bullets.map((b, i) => <li key={i}>{b}</li>)}</ul>
+            </div>
+          )}
         </div>
         {messages.map((m, idx) => {
           const isLast = idx === messages.length - 1;
@@ -434,6 +539,23 @@ export function Reader({ thread, settings, labels, folders, onClose, onAction, o
               </div>
               {isOpen && (
                 <div className="msg-content">
+                  {(m.trustWarning || (m.trackersBlocked ?? 0) > 0) && (
+                    <div className="msg-shield-row">
+                      {(m.trackersBlocked ?? 0) > 0 ? (
+                        <span className="shield-pill ok"><Icon name="shield" size={12} /> {m.trackersBlocked} tracker{m.trackersBlocked === 1 ? '' : 's'} blocked</span>
+                      ) : null}
+                      {m.trustWarning && (
+                        <span className="shield-pill warn"><Icon name="alert" size={12} /> {m.trustWarning}</span>
+                      )}
+                      <button type="button" className="shield-pill link" onClick={() => void translateMsg(m)}>Translate</button>
+                    </div>
+                  )}
+                  {translatedText[m.id] && (
+                    <div className="summary-card">
+                      <div className="summary-card-head"><strong>Translated</strong><button type="button" className="icon-btn tiny-btn" onClick={() => setTranslatedText((p) => { const n = { ...p }; delete n[m.id]; return n; })}><Icon name="close" size={14} /></button></div>
+                      <p className="summary-tldr" style={{ whiteSpace: 'pre-wrap' }}>{translatedText[m.id]}</p>
+                    </div>
+                  )}
                   {summaryOpen.has(m.id) && (
                     <div className="summary-card" role="region" aria-label="Email summary">
                       <div className="summary-card-head">
@@ -502,7 +624,9 @@ export function Reader({ thread, settings, labels, folders, onClose, onAction, o
                               </button>
                             </div>
                           )}
-                          <div className="mail-body" dangerouslySetInnerHTML={{ __html: prepared.html }} />
+                          <div className="mail-body-wrap">
+                            <div className="mail-body" dangerouslySetInnerHTML={{ __html: prepared.html }} />
+                          </div>
                         </>
                       );
                     })() : <pre className="mail-body-text">{m.body_text || '(empty message)'}</pre>
