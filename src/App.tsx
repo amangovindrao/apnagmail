@@ -8,6 +8,8 @@ import { Compose, type ComposeInitial } from './components/Compose';
 import { MailPanel } from './components/MailPanel';
 import { Reader } from './components/Reader';
 import { MailLoader, SentCelebration, SplashScreen, type SentEvent } from './components/Animations';
+import { CommandPalette, type PaletteCommand } from './components/CommandPalette';
+import { AppLockScreen } from './components/AppLock';
 import { ContactsView, DraftsView, ImportantHub, MeetingsView, OtpView, ScheduledView, TasksView } from './views/OrganizeViews';
 import { SettingsView } from './views/SettingsView';
 import { EMPTY_SEARCH, type Account, type Address, type AppNotification, type Label, type LocalDraft, type MailItem, type MailListResponse, type SearchState, type Settings, type Summary, type ThreadMessage, type ThreadResponse, type User, type ViewState } from './types';
@@ -90,6 +92,11 @@ export default function App() {
   const [hasUsers, setHasUsers] = useState(false);
   const [me, setMe] = useState<Me | null>(null);
   const [sentEvent, setSentEvent] = useState<SentEvent | null>(null);
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [lockEnabled, setLockEnabled] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const lockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lockAutoMinRef = useRef<number>(15);
   const meRef = useRef<Me | null>(null);
   meRef.current = me;
 
@@ -603,6 +610,72 @@ export default function App() {
     setSearch({ ...EMPTY_SEARCH, from: email });
   }, []);
 
+  const toggleVip = useCallback(async (email: string, name: string, isVip: boolean) => {
+    try {
+      if (isVip) await api(`/api/vip?email=${encodeURIComponent(email)}`, { method: 'DELETE' });
+      else await api('/api/vip', { body: { email, name } });
+      await loadSummary();
+      toast(isVip ? 'Removed from VIP' : `${name || email} marked as VIP`, 'success');
+    } catch (e) { toast(errorMessage(e), 'error'); }
+  }, [loadSummary, toast]);
+
+  const toggleMute = useCallback(async (email: string, isMuted: boolean) => {
+    try {
+      if (isMuted) await api(`/api/muted?email=${encodeURIComponent(email)}`, { method: 'DELETE' });
+      else await api('/api/muted', { body: { email } });
+      await loadSummary();
+      toast(isMuted ? 'Sender unmuted' : 'Sender muted (no notifications)', 'success');
+    } catch (e) { toast(errorMessage(e), 'error'); }
+  }, [loadSummary, toast]);
+
+  const scheduleFollowUp = useCallback(async (item: { id: number; account_id: number; thread_id: string; subject: string; from_email: string }, days: number) => {
+    try {
+      const remindAt = new Date(Date.now() + days * 86400_000).toISOString();
+      await api('/api/follow-ups', { body: { messageId: item.id, accountId: item.account_id, threadId: item.thread_id, subject: item.subject, recipient: item.from_email, remindAt } });
+      void loadSummary();
+      toast(`Follow-up reminder set for ${days} day${days === 1 ? '' : 's'}`, 'success');
+    } catch (e) { toast(errorMessage(e), 'error'); }
+  }, [loadSummary, toast]);
+
+  // Global Command Palette shortcut (Ctrl+K / Cmd+K)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // Load App Lock status & auto-lock on inactivity
+  useEffect(() => {
+    if (!me) return;
+    api<{ enabled: boolean; autoMinutes: number }>('/api/lock/status')
+      .then((s) => {
+        setLockEnabled(s.enabled);
+        lockAutoMinRef.current = s.autoMinutes || 15;
+      })
+      .catch(() => {});
+  }, [me, view.name]);
+
+  useEffect(() => {
+    if (!lockEnabled || locked) return;
+    const reset = () => {
+      if (lockTimerRef.current) clearTimeout(lockTimerRef.current);
+      lockTimerRef.current = setTimeout(() => setLocked(true), lockAutoMinRef.current * 60_000);
+    };
+    reset();
+    window.addEventListener('pointerdown', reset, { passive: true });
+    window.addEventListener('keydown', reset, { passive: true });
+    return () => {
+      if (lockTimerRef.current) clearTimeout(lockTimerRef.current);
+      window.removeEventListener('pointerdown', reset);
+      window.removeEventListener('keydown', reset);
+    };
+  }, [lockEnabled, locked]);
+
   const openDraft = useCallback((d: LocalDraft) => {
     openCompose({
       id: d.id ? Number(d.id) : undefined, accountId: d.accountId, mode: d.mode, to: d.to, cc: d.cc, bcc: d.bcc, subject: d.subject, bodyHtml: d.bodyHtml,
@@ -896,6 +969,7 @@ export default function App() {
             </button>
           </form>
           <div className="topbar-right">
+            <button className="icon-btn cmd-trigger-btn" title="Command Palette (Ctrl+K)" aria-label="Command palette" onClick={() => setCmdOpen(true)}><Icon name="command" size={18} /></button>
             <button className="icon-btn" title="Help" aria-label="Help" onClick={() => setHelpOpen(true)}><Icon name="help" /></button>
             <button className={`icon-btn ${view.name === 'settings' ? 'active' : ''}`} title="Settings" aria-label="Settings" onClick={() => go('settings')}><Icon name="settings" /></button>
             <div className="pop-anchor">
@@ -967,6 +1041,9 @@ export default function App() {
                     <button className="pop-item accent" onClick={() => { setProfileOpen(false); setConnectOpen(true); }}><Icon name="plus" size={16} /> Add professional email account</button>
                     <div className="pop-sep" />
                     <button className="pop-item" onClick={() => { setProfileOpen(false); go('settings'); setSettingsTab('accounts'); }}><Icon name="settings" size={16} /> Manage accounts &amp; settings</button>
+                    {lockEnabled && (
+                      <button className="pop-item" onClick={() => { setProfileOpen(false); setLocked(true); }}><Icon name="lock" size={16} /> Lock app now</button>
+                    )}
                     {!isStandalone && (
                       <button
                         className="pop-item accent"
@@ -1042,6 +1119,11 @@ export default function App() {
                 onAddAccount={() => setConnectOpen(true)}
                 onCreateTask={createTaskFromEmail}
                 onFilterBySender={filterBySender}
+                vipEmails={summary?.vipEmails || []}
+                mutedEmails={summary?.mutedEmails || []}
+                onToggleVip={toggleVip}
+                onToggleMute={toggleMute}
+                onScheduleFollowUp={scheduleFollowUp}
                 onToast={toast}
               />
               {thread ? (
@@ -1055,6 +1137,11 @@ export default function App() {
                   onReply={handleReply}
                   onReplaceMessage={(updated) => setThread((prev) => prev ? { ...prev, messages: prev.messages.map((m) => (m.id === updated.id ? { ...m, ...updated } : m)) } : prev)}
                   onCreateTask={createTaskFromEmail}
+                  vipEmails={summary?.vipEmails || []}
+                  mutedEmails={summary?.mutedEmails || []}
+                  onToggleVip={toggleVip}
+                  onToggleMute={toggleMute}
+                  onScheduleFollowUp={scheduleFollowUp}
                   onToggleLabel={toggleLabel}
                   onCreateLabel={createLabel}
                   toast={toast}
@@ -1201,6 +1288,31 @@ export default function App() {
       </div>
       <SplashScreen ready />
       <SentCelebration event={sentEvent} onDone={() => setSentEvent(null)} />
+      <CommandPalette
+        open={cmdOpen}
+        onClose={() => setCmdOpen(false)}
+        commands={[
+          { id: 'compose', label: 'Compose new email', group: 'Action', icon: 'compose', keywords: 'write send mail', run: () => openCompose() },
+          { id: 'inbox', label: 'Go to Inbox', group: 'Navigate', icon: 'inbox', run: () => go('inbox') },
+          { id: 'all', label: 'Go to All Mail', group: 'Navigate', icon: 'mail', run: () => go('all') },
+          { id: 'hub', label: 'Today’s Focus Digest / Important', group: 'Navigate', icon: 'flame', keywords: 'digest summary overview', run: () => go('hub') },
+          { id: 'tasks', label: 'Go to Tasks', group: 'Navigate', icon: 'task', run: () => go('tasks') },
+          { id: 'meetings', label: 'Go to Meetings', group: 'Navigate', icon: 'calendar', run: () => go('meetings') },
+          { id: 'otp', label: 'Verification codes (OTP)', group: 'Navigate', icon: 'key', run: () => go('otp') },
+          { id: 'sent', label: 'Go to Sent', group: 'Navigate', icon: 'send', run: () => go('sent') },
+          { id: 'drafts', label: 'Go to Drafts', group: 'Navigate', icon: 'file', run: () => go('drafts') },
+          { id: 'contacts', label: 'Go to Contacts', group: 'Navigate', icon: 'users', run: () => go('contacts') },
+          { id: 'settings', label: 'Open Settings', group: 'Navigate', icon: 'settings', run: () => go('settings') },
+          ...accounts.map((a): PaletteCommand => ({
+            id: `acct-${a.id}`, label: `Mailbox: ${a.email}`, hint: a.status, group: 'Accounts', icon: 'envelope', run: () => selectAccount(a.id),
+          })),
+          { id: 'theme', label: `Switch to ${settings.theme === 'dark' ? 'Light' : 'Dark'} theme`, group: 'View', icon: 'sparkles', run: () => { void updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' }); } },
+          { id: 'viewmode', label: `Switch to ${settings.viewMode === 'grid' ? 'List' : 'Grid'} view`, group: 'View', icon: settings.viewMode === 'grid' ? 'list' : 'grid', run: () => { void updateSettings({ viewMode: settings.viewMode === 'grid' ? 'list' : 'grid' }); } },
+          { id: 'sync', label: 'Refresh & sync inbox', group: 'Action', icon: 'refresh', run: () => void reloadAll(true) },
+          ...(lockEnabled ? [{ id: 'lock', label: 'Lock Apna Gmail now', group: 'Privacy', icon: 'lock' as IconName, run: () => setLocked(true) }] : []),
+        ]}
+      />
+      {locked && <AppLockScreen userEmail={me.user.email} onUnlock={() => setLocked(false)} />}
     </div>
   );
 }

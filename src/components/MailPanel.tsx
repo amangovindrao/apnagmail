@@ -39,6 +39,11 @@ interface Props {
   onAddAccount: () => void;
   onCreateTask?: (item: MailItem) => Promise<void>;
   onFilterBySender?: (email: string) => void;
+  vipEmails?: string[];
+  mutedEmails?: string[];
+  onToggleVip?: (email: string, name: string, isVip: boolean) => Promise<void>;
+  onToggleMute?: (email: string, isMuted: boolean) => Promise<void>;
+  onScheduleFollowUp?: (item: MailItem, days: number) => Promise<void>;
   onToast: (msg: string) => void;
 }
 
@@ -59,7 +64,9 @@ function snoozePresets() {
 }
 
 export function MailPanel(props: Props) {
-  const { view, search, messages, total, selected, setSelected, viewMode, labels, folders, accounts, loading, loadingMore, hasMore, activeThreadId, filtersOpen, otpPreviews } = props;
+  const { view, search, messages, total, selected, setSelected, viewMode, labels, folders, accounts, loading, loadingMore, hasMore, activeThreadId, filtersOpen, otpPreviews, vipEmails = [], mutedEmails = [] } = props;
+  const vipSet = useMemo(() => new Set(vipEmails.map((e) => e.toLowerCase())), [vipEmails]);
+  const mutedSet = useMemo(() => new Set(mutedEmails.map((e) => e.toLowerCase())), [mutedEmails]);
   const [popover, setPopover] = useState<'snooze' | 'label' | 'move' | 'more' | null>(null);
   const [customSnooze, setCustomSnooze] = useState('');
   const [newLabel, setNewLabel] = useState('');
@@ -725,6 +732,7 @@ export function MailPanel(props: Props) {
                     <div className="row-top">
                       <span className="row-sender" title={view.name === 'sent' ? formatRecipients(m.to_json) || m.from_email : m.from_email}>
                         {unread && <span className="row-unread-pill" aria-label="Unread" />}
+                        {vipSet.has((m.from_email || '').toLowerCase()) && <span className="vip-badge" title="VIP Sender"><Icon name="crown" size={11} /></span>}
                         {view.name === 'sent'
                           ? <span className="row-to-prefix">To: <span className="row-to-name">{formatRecipients(m.to_json) || '(no recipient)'}</span></span>
                           : senderName(m.from_name, m.from_email)}
@@ -855,6 +863,16 @@ export function MailPanel(props: Props) {
 
             {/* Extra Smart Actions */}
             <div className="sheet-actions peek-list">
+              {props.onToggleVip && actionSheet.from_email && (
+                <button className="pop-item" onClick={() => { const it = actionSheet; setActionSheet(null); void props.onToggleVip!(it.from_email, it.from_name, vipSet.has(it.from_email.toLowerCase())); }}>
+                  <Icon name="crown" size={16} /> {vipSet.has(actionSheet.from_email.toLowerCase()) ? 'Remove VIP' : 'Mark sender as VIP'}
+                </button>
+              )}
+              {props.onToggleMute && actionSheet.from_email && (
+                <button className="pop-item" onClick={() => { const it = actionSheet; setActionSheet(null); void props.onToggleMute!(it.from_email, mutedSet.has(it.from_email.toLowerCase())); }}>
+                  <Icon name="mute" size={16} /> {mutedSet.has(actionSheet.from_email.toLowerCase()) ? 'Unmute sender' : 'Mute sender notifications'}
+                </button>
+              )}
               {props.onFilterBySender && actionSheet.from_email && (
                 <button className="pop-item" onClick={() => { const em = actionSheet.from_email; setActionSheet(null); props.onFilterBySender!(em); }}>
                   <Icon name="search" size={16} /> Find all from {actionSheet.from_email.split('@')[0]}

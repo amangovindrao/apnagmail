@@ -117,7 +117,10 @@ export interface Summary {
     meetingsUpcoming: number;
     notificationsUnread: number;
     contacts: number;
+    followUpsDue?: number;
   };
+  vipEmails?: string[];
+  mutedEmails?: string[];
   accounts: Account[];
   folders: FolderInfo[];
   labels: Label[];

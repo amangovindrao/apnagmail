@@ -138,10 +138,16 @@ export async function processMessage(messageId: number, opts: ProcessOpts): Prom
     }
   }
 
+  // ----- VIP / Muted check -----
+  const senderLower = (msg.from_email || '').toLowerCase();
+  const isVip = !!get('SELECT id FROM vip_senders WHERE user_id = ? AND lower(email) = ?', account.user_id, senderLower);
+  const isMuted = !!get('SELECT id FROM muted_senders WHERE user_id = ? AND lower(email) = ?', account.user_id, senderLower);
+
   // ----- Auto-important -----
   let important = !!msg.is_important;
   if (!important && opts.isNew && inInbox && !isFromSelf) {
-    if (result.meetingsCreated.length || result.tasksCreated.length) important = true;
+    if (isVip) important = true;
+    else if (result.meetingsCreated.length || result.tasksCreated.length) important = true;
     else if (category === 'work' && !msg.list_unsubscribe) important = true;
   }
   if (important !== !!msg.is_important) run('UPDATE messages SET is_important = 1 WHERE id = ?', msg.id);
@@ -158,11 +164,11 @@ export async function processMessage(messageId: number, opts: ProcessOpts): Prom
         link: `/?open=${msg.id}&otp=1`,
         accountId: account.id,
       });
-    } else {
+    } else if (!isMuted) {
       notifyUser(account.user_id, {
         key: `mail:${msg.id}`,
-        type: 'new_mail',
-        title: sender,
+        type: isVip ? 'important' : 'new_mail',
+        title: isVip ? `VIP · ${sender}` : sender,
         body: `${msg.subject || '(no subject)'}${msg.snippet ? ` — ${msg.snippet}` : ''}`.slice(0, 180),
         link: `/?open=${msg.id}`,
         accountId: account.id,

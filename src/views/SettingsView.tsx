@@ -4,6 +4,7 @@ import { Icon, Spinner, Toggle } from '../ui';
 import { formatSize, fullDateTime, timeAgo } from '../lib/format';
 import { pushPermission, pushSupport, refreshPushSubscription, subscribeToPush, unsubscribeFromPush } from '../lib/push';
 import { DomainsTab } from './DomainsTab';
+import { biometricAvailable, clearLocalBiometric, enrollBiometric, hasLocalBiometric } from '../components/AppLock';
 import type { Account, Summary, Settings, User } from '../types';
 
 interface SessionItem {
@@ -49,7 +50,7 @@ export function SettingsView({ user, settings, summary, initialTab, refreshTick,
       {tab === 'notifications' && <NotificationsTab accounts={accounts} settings={settings} updateSettings={updateSettings} onAccountsChanged={onAccountsChanged} onToast={onToast} />}
       {tab === 'appearance' && <AppearanceTab user={user} settings={settings} updateSettings={updateSettings} onToast={onToast} />}
       {tab === 'signatures' && <SignaturesTab accounts={accounts} settings={settings} updateSettings={updateSettings} onAccountsChanged={onAccountsChanged} onToast={onToast} />}
-      {tab === 'security' && <SecurityTab onToast={onToast} />}
+      {tab === 'security' && <SecurityTab userEmail={user.email} onToast={onToast} />}
       {tab === 'about' && <AboutTab />}
     </div>
   );
@@ -376,7 +377,7 @@ function SignaturesTab({ accounts, settings, updateSettings, onAccountsChanged, 
 
 // ---------------------------------------------------------------------------
 
-function SecurityTab({ onToast }: { onToast: (m: string) => void }) {
+function SecurityTab({ userEmail, onToast }: { userEmail: string; onToast: (m: string) => void }) {
   const [sessions, setSessions] = useState<SessionItem[]>([]);
   const [currentId, setCurrentId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -384,9 +385,51 @@ function SecurityTab({ onToast }: { onToast: (m: string) => void }) {
   const [newPw, setNewPw] = useState('');
   const [pwBusy, setPwBusy] = useState(false);
   const [pwMsg, setPwMsg] = useState('');
+  const [lockEnabled, setLockEnabled] = useState(false);
+  const [lockAutoMin, setLockAutoMin] = useState(15);
+  const [pinInput, setPinInput] = useState('');
+  const [lockBusy, setLockBusy] = useState(false);
+  const [bioEnrolled, setBioEnrolled] = useState(false);
   const load = useCallback(async () => {
-    try { const r = await api('/api/sessions'); setSessions(r.sessions); setCurrentId(r.currentSessionId); } catch (e) { onToast(errorMessage(e)); } finally { setLoading(false); }
+    try {
+      const [r, l] = await Promise.all([
+        api('/api/sessions'),
+        api<{ enabled: boolean; autoMinutes: number }>('/api/lock/status').catch(() => ({ enabled: false, autoMinutes: 15 })),
+      ]);
+      setSessions(r.sessions); setCurrentId(r.currentSessionId);
+      setLockEnabled(l.enabled); setLockAutoMin(l.autoMinutes);
+      setBioEnrolled(hasLocalBiometric());
+    } catch (e) { onToast(errorMessage(e)); } finally { setLoading(false); }
   }, [onToast]);
+
+  async function savePinLock(e: React.FormEvent) {
+    e.preventDefault();
+    if (!/^\d{4,6}$/.test(pinInput)) { onToast('PIN must be 4 to 6 digits.'); return; }
+    setLockBusy(true);
+    try {
+      await api('/api/lock/setup', { body: { pin: pinInput, autoMinutes: lockAutoMin } });
+      setLockEnabled(true); setPinInput('');
+      onToast('App Lock PIN enabled');
+    } catch (err) { onToast(errorMessage(err)); } finally { setLockBusy(false); }
+  }
+
+  async function disablePinLock() {
+    setLockBusy(true);
+    try {
+      await api('/api/lock/disable', { body: {} });
+      clearLocalBiometric();
+      setLockEnabled(false); setBioEnrolled(false);
+      onToast('App Lock turned off');
+    } catch (err) { onToast(errorMessage(err)); } finally { setLockBusy(false); }
+  }
+
+  async function toggleBiometric() {
+    if (bioEnrolled) { clearLocalBiometric(); setBioEnrolled(false); onToast('Biometric unlock removed on this device'); return; }
+    try {
+      const ok = await enrollBiometric(userEmail);
+      if (ok) { setBioEnrolled(true); onToast('Face ID / Touch ID enabled on this device'); }
+    } catch { onToast('Could not enable biometric unlock on this device.'); }
+  }
   useEffect(() => { void load(); }, [load]);
   async function revoke(id: number) {
     try { await api(`/api/sessions/${id}`, { method: 'DELETE' }); onToast('Session signed out'); await load(); } catch (e) { onToast(errorMessage(e)); }
@@ -409,6 +452,36 @@ function SecurityTab({ onToast }: { onToast: (m: string) => void }) {
   }
   return (
     <div>
+      <div className="settings-card">
+        <h3>App Lock (PIN &amp; Face ID / Touch ID)</h3>
+        <p className="muted">Protect your inbox on shared phones or laptops with a server-verified 4–6 digit PIN and optional biometric unlock.</p>
+        <form onSubmit={savePinLock}>
+          <div className="edit-row">
+            <label className="field"><span>{lockEnabled ? 'Change PIN (4–6 digits)' : 'Set PIN (4–6 digits)'}</span><input type="password" inputMode="numeric" pattern="[0-9]{4,6}" maxLength={6} value={pinInput} onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ''))} placeholder="••••" autoComplete="off" /></label>
+            <label className="field"><span>Auto-lock after inactivity</span>
+              <select value={lockAutoMin} onChange={(e) => setLockAutoMin(Number(e.target.value))}>
+                <option value={5}>5 minutes</option>
+                <option value={15}>15 minutes</option>
+                <option value={30}>30 minutes</option>
+                <option value={60}>1 hour</option>
+              </select>
+            </label>
+          </div>
+          <div className="settings-bar-actions" style={{ marginTop: 10 }}>
+            <button type="submit" className="btn btn-primary btn-sm" disabled={lockBusy || pinInput.length < 4}>
+              <Icon name="lock" size={14} /> {lockEnabled ? 'Update PIN' : 'Enable App Lock'}
+            </button>
+            {lockEnabled && biometricAvailable() && (
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => void toggleBiometric()}>
+                <Icon name="fingerprint" size={15} /> {bioEnrolled ? 'Remove Face ID / Touch ID' : 'Enable Face ID / Touch ID'}
+              </button>
+            )}
+            {lockEnabled && (
+              <button type="button" className="btn btn-ghost btn-sm" disabled={lockBusy} onClick={() => void disablePinLock()}>Disable</button>
+            )}
+          </div>
+        </form>
+      </div>
       <div className="settings-card">
         <h3>Change app password</h3>
         <p className="muted">Changes your Apna Gmail login password and signs out all other active devices. Your mailbox passwords remain encrypted separately.</p>

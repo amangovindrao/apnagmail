@@ -449,14 +449,20 @@ export function MeetingsView({ refreshTick, focusId, onOpenEmail, onChanged, toa
 // ---------------------------------------------------------------------------
 
 export function ImportantHub({ refreshTick, onOpenEmail, onChanged, toast, onOpenMail }: CommonProps & { onOpenMail: (item: any) => void }) {
-  const [data, setData] = useState<{ emails: any[]; meetings: MeetingItem[]; tasks: TaskItem[]; followUps: any[] }>({ emails: [], meetings: [], tasks: [], followUps: [] });
+  const [data, setData] = useState<{ emails: any[]; meetings: MeetingItem[]; tasks: TaskItem[]; followUps: any[]; reminders?: any[] }>({ emails: [], meetings: [], tasks: [], followUps: [], reminders: [] });
+  const [digest, setDigest] = useState<any | null>(null);
+  const [digestOpen, setDigestOpen] = useState(true);
   const [loading, setLoading] = useState(true);
   const [sectionFilter, setSectionFilter] = useState<'all' | 'emails' | 'tasks' | 'meetings' | 'deadlines' | 'followups'>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('');
   const [priorityFilter, setPriorityFilter] = useState<'all' | 'high'>('all');
   const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'priority'>('newest');
   const load = useCallback(async () => {
-    try { const r = await api('/api/important'); setData(r); } catch (e) { toast(errorMessage(e)); } finally { setLoading(false); }
+    try {
+      const [r, d] = await Promise.all([api('/api/important'), api('/api/digest').catch(() => null)]);
+      setData(r);
+      if (d) setDigest(d);
+    } catch (e) { toast(errorMessage(e)); } finally { setLoading(false); }
   }, [toast]);
   useEffect(() => { void load(); }, [load, refreshTick]);
 
@@ -502,6 +508,25 @@ export function ImportantHub({ refreshTick, onOpenEmail, onChanged, toast, onOpe
       <div className="page-head">
         <div><h1>Important</h1><p className="muted">Important emails, upcoming meetings, pending tasks, deadlines and follow-ups in one place.</p></div>
       </div>
+
+      {digest && (
+        <div className="digest-card">
+          <button type="button" className="digest-head" onClick={() => setDigestOpen((v) => !v)}>
+            <span className="digest-title"><Icon name="sparkles" size={16} /> <strong>Today&apos;s Focus Digest</strong></span>
+            <span className="tiny muted">{digestOpen ? 'Hide' : 'Show'}</span>
+          </button>
+          {digestOpen && (
+            <div className="digest-grid">
+              <div className="digest-stat"><strong>{digest.unread || 0}</strong><span>Unread inbox</span></div>
+              <div className="digest-stat accent"><strong>{digest.vipUnread?.length || 0}</strong><span>VIP unread</span></div>
+              <div className="digest-stat"><strong>{digest.dueTasks?.length || 0}</strong><span>Tasks due</span></div>
+              <div className="digest-stat"><strong>{digest.upcomingMeetings?.length || 0}</strong><span>Meetings (48h)</span></div>
+              <div className="digest-stat"><strong>{digest.dueFollowUps?.length || 0}</strong><span>Follow-ups</span></div>
+              <div className="digest-stat"><strong>{digest.recentOtps?.length || 0}</strong><span>Recent OTPs</span></div>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="hub-controls">
         <div className="hub-chips" role="tablist" aria-label="Important sections">
@@ -633,7 +658,31 @@ export function ImportantHub({ refreshTick, onOpenEmail, onChanged, toast, onOpe
               <div><div className="item-title">{m.title}</div><span className="tiny muted">{m.displayTime}{m.location ? ` · ${m.location}` : ''}</span></div>
             </div>
           ))}
-          {showFollowUps && data.followUps.length > 0 && <h2 className="section-title" style={{ marginTop: 22 }}>Follow-ups <span className="count-pill">{data.followUps.length}</span></h2>}
+          {showFollowUps && ((data.reminders && data.reminders.length > 0) || data.followUps.length > 0) && (
+            <h2 className="section-title" style={{ marginTop: 22 }}>
+              Follow-ups <span className="count-pill">{(data.reminders?.length || 0) + data.followUps.length}</span>
+            </h2>
+          )}
+          {showFollowUps && (data.reminders || []).map((r: any) => (
+            <div className="hub-row" key={`rem-${r.id}`}>
+              <button
+                type="button"
+                className="task-check"
+                aria-label="Mark follow-up done"
+                onClick={async () => {
+                  try { await api(`/api/follow-ups/${r.id}`, { method: 'PATCH', body: { status: 'done' } }); await load(); onChanged(); toast('Follow-up marked done'); }
+                  catch (e) { toast(errorMessage(e)); }
+                }}
+              />
+              <div className="hub-mail-text">
+                <div className="item-title-row">
+                  <button type="button" className="link-btn strong" onClick={() => r.message_id && onOpenEmail(r.message_id)}>{r.subject || '(no subject)'}</button>
+                  <span className={`badge ${r.status === 'replied' ? 'badge-green' : 'badge-amber'}`}>{r.status === 'replied' ? 'Replied!' : `Remind ${shortDate(r.remindAt)}`}</span>
+                </div>
+                <span className="tiny muted">{r.recipient}{r.account_email ? ` · ${r.account_email}` : ''}</span>
+              </div>
+            </div>
+          ))}
           {showFollowUps && data.followUps.map((f) => (
             <button type="button" className="hub-mail" key={`f-${f.id}`} onClick={() => onOpenMail(f)}>
               <Icon name="reply" size={18} />

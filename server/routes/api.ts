@@ -330,6 +330,9 @@ api.get('/summary', requireAuth, (req, res) => {
   ) || {};
   const notificationsUnread = get<{ c: number }>('SELECT COUNT(*) AS c FROM notifications WHERE user_id = ? AND is_read = 0', userId)?.c || 0;
   const contacts = get<{ c: number }>('SELECT COUNT(*) AS c FROM contacts WHERE user_id = ?', userId)?.c || 0;
+  const vipEmails = all<{ email: string }>('SELECT email FROM vip_senders WHERE user_id = ?', userId).map((r) => r.email);
+  const mutedEmails = all<{ email: string }>('SELECT email FROM muted_senders WHERE user_id = ?', userId).map((r) => r.email);
+  const followUpsDue = get<{ c: number }>("SELECT COUNT(*) AS c FROM follow_ups WHERE user_id = ? AND status = 'pending' AND remind_at <= ?", userId, now)?.c || 0;
 
   res.json({
     counts: {
@@ -337,8 +340,9 @@ api.get('/summary', requireAuth, (req, res) => {
       important: num(c.important), spam: num(c.spam), trash: num(c.trash), allMail: num(c.allMail), drafts,
       scheduled, otpUnread: num(c.otpUnread), tasksOpen: num(tasks.open), tasksSuggested: num(tasks.suggested),
       meetingsSuggested: num(meetings.suggested), meetingsUpcoming: num(meetings.upcoming), notificationsUnread, contacts,
+      followUpsDue,
     },
-    accounts, folders, labels, serverTime: now,
+    accounts, folders, labels, vipEmails, mutedEmails, serverTime: now,
   });
 });
 

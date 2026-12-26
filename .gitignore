@@ -13,3 +13,6 @@ vapid.json
 *.log
 *.local.md
 .freebuff
+
+.vercel
+.env*

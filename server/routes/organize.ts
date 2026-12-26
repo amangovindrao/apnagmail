@@ -230,7 +230,15 @@ organize.get('/important', (req, res) => {
     userId, new Date(Date.now() - 3 * 86400_000).toISOString(), new Date(Date.now() - 30 * 86400_000).toISOString(),
   ).map((r) => ({ ...r, to: JSON.parse(r.to_json || '[]') }));
 
-  res.json({ emails, meetings: meetings.filter((m) => m.status === 'suggested' || (m.startsAt && m.startsAt >= now) || m.status === 'confirmed').slice(0, 12), tasks, followUps });
+  const explicitFollowUps = all<any>(
+    `SELECT fu.id, fu.account_id, fu.message_id, fu.thread_id, fu.subject, fu.recipient, fu.remind_at AS remindAt, fu.status, a.email AS account_email
+     FROM follow_ups fu LEFT JOIN accounts a ON a.id = fu.account_id
+     WHERE fu.user_id = ? AND fu.status IN ('pending','replied')
+     ORDER BY fu.remind_at ASC LIMIT 20`,
+    userId,
+  );
+
+  res.json({ emails, meetings: meetings.filter((m) => m.status === 'suggested' || (m.startsAt && m.startsAt >= now) || m.status === 'confirmed').slice(0, 12), tasks, followUps, reminders: explicitFollowUps });
 });
 
 // ---------------------------------------------------------------------------

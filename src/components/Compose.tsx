@@ -118,6 +118,49 @@ export function Compose({ initial, accounts, contacts, undoSeconds, onClose, onS
   const [subject, setSubject] = useState(initial.subject);
   const [attachments, setAttachments] = useState<ComposeAttachment[]>(initial.attachments);
   const [draftId, setDraftId] = useState<number | null>(initial.id || null);
+  const [showTemplates, setShowTemplates] = useState(false);
+  const [templates, setTemplates] = useState<{ id: number; title: string; subject: string; bodyHtml: string }[]>([]);
+  const [tplTitle, setTplTitle] = useState('');
+  const [tplLoading, setTplLoading] = useState(false);
+
+  const loadTemplates = useCallback(async () => {
+    setTplLoading(true);
+    try {
+      const r = await api<{ templates: { id: number; title: string; subject: string; bodyHtml: string }[] }>('/api/templates');
+      setTemplates(r.templates || []);
+    } catch { /* ignore */ } finally {
+      setTplLoading(false);
+    }
+  }, []);
+
+  const insertTemplate = (tpl: { subject: string; bodyHtml: string }) => {
+    if (!subject.trim() && tpl.subject) setSubject(tpl.subject);
+    if (editorRef.current) {
+      editorRef.current.innerHTML = `${tpl.bodyHtml}${editorRef.current.innerHTML}`;
+      markDirty();
+      setBodyVersion((v) => v + 1);
+    }
+    setShowTemplates(false);
+    onToast('Template inserted');
+  };
+
+  const saveAsTemplate = async () => {
+    const title = tplTitle.trim();
+    if (!title) return;
+    try {
+      await api('/api/templates', { body: { title, subject, bodyHtml: editorRef.current?.innerHTML || '' } });
+      setTplTitle('');
+      await loadTemplates();
+      onToast('Template saved');
+    } catch (e) { onToast(errorMessage(e)); }
+  };
+
+  const deleteTemplate = async (id: number) => {
+    try {
+      await api(`/api/templates/${id}`, { method: 'DELETE' });
+      setTemplates((prev) => prev.filter((t) => t.id !== id));
+    } catch (e) { onToast(errorMessage(e)); }
+  };
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<string>('');
   const [error, setError] = useState('');
@@ -389,8 +432,32 @@ export function Compose({ initial, accounts, contacts, undoSeconds, onClose, onS
           <span className="toolbar-sep" />
           <button type="button" className="icon-btn" title="Attach files" aria-label="Attach files" onMouseDown={(e) => e.preventDefault()} onClick={() => attachInputRef.current?.click()}><Icon name="paperclip" size={17} /></button>
           <span className="toolbar-grow" />
+          <button type="button" className={`icon-btn ${showTemplates ? 'active' : ''}`} title="Saved templates & snippets" aria-label="Templates" onMouseDown={(e) => e.preventDefault()} onClick={() => { const next = !showTemplates; setShowTemplates(next); if (next) void loadTemplates(); }}><Icon name="file" size={17} /></button>
           <button type="button" className="icon-btn" title="Contacts" aria-label="Contacts" onMouseDown={(e) => e.preventDefault()} onClick={() => setShowContacts((v) => !v)}><Icon name="users" size={17} /></button>
         </div>
+        {showTemplates && (
+          <div className="compose-templates">
+            <div className="tpl-save-row">
+              <input value={tplTitle} onChange={(e) => setTplTitle(e.target.value)} placeholder="Save current draft as template…" maxLength={80} />
+              <button type="button" className="btn btn-primary btn-sm" disabled={!tplTitle.trim()} onClick={() => void saveAsTemplate()}>Save</button>
+            </div>
+            {tplLoading ? <div className="tiny muted"><Spinner size={13} /> Loading templates…</div> : templates.length === 0 ? (
+              <div className="tiny muted">No templates saved yet. Save reusable replies, proposals, or bank details here.</div>
+            ) : (
+              <div className="tpl-list">
+                {templates.map((tpl) => (
+                  <div key={tpl.id} className="tpl-item">
+                    <button type="button" className="tpl-insert" onClick={() => insertTemplate(tpl)}>
+                      <strong>{tpl.title}</strong>
+                      {tpl.subject && <span className="tiny muted">{tpl.subject}</span>}
+                    </button>
+                    <button type="button" className="icon-btn tiny-btn" title="Delete template" aria-label={`Delete ${tpl.title}`} onClick={() => void deleteTemplate(tpl.id)}><Icon name="trash" size={14} /></button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
         {showContacts && (
           <div className="compose-contacts">
             {contacts.length === 0 && <span className="muted">No contacts yet. Contacts are added automatically from your emails.</span>}

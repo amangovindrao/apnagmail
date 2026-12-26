@@ -7,7 +7,8 @@ export type IconName =
   | 'settings' | 'bell' | 'menu' | 'refresh' | 'archive' | 'envelope' | 'envelopeOpen' | 'reply' | 'replyAll'
   | 'forward' | 'print' | 'paperclip' | 'download' | 'copy' | 'check' | 'close' | 'chevronDown' | 'chevronLeft'
   | 'chevronRight' | 'more' | 'plus' | 'logout' | 'shield' | 'key' | 'image' | 'link' | 'bold' | 'italic'
-  | 'underline' | 'listUl' | 'listOl' | 'user' | 'sparkles' | 'external' | 'wifiOff' | 'folder' | 'dot' | 'flame' | 'globe' | 'edit';
+  | 'underline' | 'listUl' | 'listOl' | 'user' | 'sparkles' | 'external' | 'wifiOff' | 'folder' | 'dot' | 'flame' | 'globe' | 'edit'
+  | 'lock' | 'crown' | 'mute' | 'command' | 'fingerprint';
 
 const P: Record<IconName, ReactNode> = {
   compose: <><path d="M11 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-6" /><path d="M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4Z" /></>,
@@ -70,6 +71,11 @@ const P: Record<IconName, ReactNode> = {
   flame: <path d="M12 22c4 0 7-3 7-7 0-3-2-5-3.5-7C14 6 13 4 13 2c-3 2-5 5-5 8 0-1-.5-2-1.5-3C5 9 5 11 5 13c0 5 3 9 7 9Z" />,
   globe: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></>,
   edit: <><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></>,
+  lock: <><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></>,
+  crown: <path d="M3 18h18l-2-10-4.5 4L12 5l-2.5 7L5 8l-2 10Z" />,
+  mute: <><path d="M11 5L6 9H2v6h4l5 4V5Z" /><path d="M22 9l-6 6M16 9l6 6" /></>,
+  command: <><path d="M18 3a3 3 0 0 0-3 3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 0 0 0-6Z" /></>,
+  fingerprint: <><path d="M12 10a2 2 0 0 0-2 2c0 2.5-.5 5-1.5 7" /><path d="M14 13.5c0 2.5-.5 5.5-2 7.5" /><path d="M17.5 16c-.3 1.5-.8 3-1.5 4" /><path d="M6.5 15c.3-1.5.5-3 .5-3a5 5 0 0 1 10 0c0 1.2 0 2.5-.2 3.5" /><path d="M4.5 12A7.5 7.5 0 0 1 19 10" /><path d="M12 6a6 6 0 0 1 5.5 3.5" /></>,
 };
 
 export function Icon({ name, size = 20, className, fill = false }: { name: IconName; size?: number; className?: string; fill?: boolean }) {

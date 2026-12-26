@@ -14,6 +14,11 @@ interface ReaderProps {
   onReply: (msg: ThreadMessage, mode: 'reply' | 'reply_all' | 'forward', presetText?: string) => void;
   onReplaceMessage: (msg: ThreadMessage) => void;
   onCreateTask?: (msg: ThreadMessage) => Promise<void>;
+  vipEmails?: string[];
+  mutedEmails?: string[];
+  onToggleVip?: (email: string, name: string, isVip: boolean) => Promise<void>;
+  onToggleMute?: (email: string, isMuted: boolean) => Promise<void>;
+  onScheduleFollowUp?: (msg: ThreadMessage, days: number) => Promise<void>;
   onToggleLabel: (messageIds: number[], labelId: number, add: boolean) => Promise<void>;
   onCreateLabel: (name: string) => Promise<Label | null>;
   toast: (msg: string) => void;
@@ -35,7 +40,7 @@ function snoozePresets(): { label: string; iso: string }[] {
   ];
 }
 
-export function Reader({ thread, settings, labels, folders, onClose, onAction, onReply, onReplaceMessage, onCreateTask, onToggleLabel, onCreateLabel, toast }: ReaderProps) {
+export function Reader({ thread, settings, labels, folders, onClose, onAction, onReply, onReplaceMessage, onCreateTask, vipEmails = [], mutedEmails = [], onToggleVip, onToggleMute, onScheduleFollowUp, onToggleLabel, onCreateLabel, toast }: ReaderProps) {
   const messages = thread.messages;
   const last = messages[messages.length - 1];
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set([last.id]));
@@ -53,7 +58,29 @@ export function Reader({ thread, settings, labels, folders, onClose, onAction, o
   const [summaryOpen, setSummaryOpen] = useState<Set<number>>(new Set());
   const [summarizingId, setSummarizingId] = useState<number | null>(null);
   const [copiedSummaryId, setCopiedSummaryId] = useState<number | null>(null);
+  const [followUpOpen, setFollowUpOpen] = useState(false);
+  const [unsubBusy, setUnsubBusy] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
+
+  const isSenderVip = (email: string) => vipEmails.includes(email.toLowerCase());
+  const isSenderMuted = (email: string) => mutedEmails.includes(email.toLowerCase());
+
+  async function handleUnsubscribe(m: ThreadMessage) {
+    setUnsubBusy(true);
+    try {
+      const r = await api<{ url: string | null }>('/api/mail/unsubscribe-info', { body: { messageId: m.id } });
+      if (r.url) {
+        window.open(r.url, '_blank', 'noopener,noreferrer');
+        toast('Opened unsubscribe link in a new tab');
+      } else {
+        toast('No automatic unsubscribe link found. You can mute this sender instead.');
+      }
+    } catch (e) {
+      toast(errorMessage(e));
+    } finally {
+      setUnsubBusy(false);
+    }
+  }
 
   useEffect(() => {
     const preloaded: Record<number, EmailSummary> = {};
@@ -316,6 +343,51 @@ export function Reader({ thread, settings, labels, folders, onClose, onAction, o
               <button type="button" className="smart-action-pill" onClick={() => void onCreateTask(lastMsg)}>
                 <Icon name="task" size={14} />
                 <span>Add to Tasks</span>
+              </button>
+            )}
+            {onScheduleFollowUp && lastMsg && (
+              <div className="pop-anchor">
+                <button type="button" className="smart-action-pill" onClick={() => setFollowUpOpen((v) => !v)}>
+                  <Icon name="clock" size={14} />
+                  <span>Follow up</span>
+                </button>
+                {followUpOpen && (
+                  <>
+                    <div className="pop-backdrop" onClick={() => setFollowUpOpen(false)} />
+                    <div className="popover">
+                      <strong>Remind if no reply in</strong>
+                      <button className="pop-item" onClick={() => { setFollowUpOpen(false); void onScheduleFollowUp(lastMsg, 2); }}>2 days</button>
+                      <button className="pop-item" onClick={() => { setFollowUpOpen(false); void onScheduleFollowUp(lastMsg, 3); }}>3 days</button>
+                      <button className="pop-item" onClick={() => { setFollowUpOpen(false); void onScheduleFollowUp(lastMsg, 7); }}>1 week</button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+            {onToggleVip && lastMsg && (
+              <button
+                type="button"
+                className={`smart-action-pill ${isSenderVip(lastMsg.from_email) ? 'vip-on' : ''}`}
+                onClick={() => void onToggleVip(lastMsg.from_email, lastMsg.from_name, isSenderVip(lastMsg.from_email))}
+              >
+                <Icon name="crown" size={14} />
+                <span>{isSenderVip(lastMsg.from_email) ? 'VIP' : 'Mark VIP'}</span>
+              </button>
+            )}
+            {onToggleMute && lastMsg && (
+              <button
+                type="button"
+                className={`smart-action-pill ${isSenderMuted(lastMsg.from_email) ? 'muted-on' : ''}`}
+                onClick={() => void onToggleMute(lastMsg.from_email, isSenderMuted(lastMsg.from_email))}
+              >
+                <Icon name="mute" size={14} />
+                <span>{isSenderMuted(lastMsg.from_email) ? 'Muted' : 'Mute'}</span>
+              </button>
+            )}
+            {lastMsg && !!lastMsg.list_unsubscribe && (
+              <button type="button" className="smart-action-pill" disabled={unsubBusy} onClick={() => void handleUnsubscribe(lastMsg)}>
+                <Icon name="external" size={13} />
+                <span>{unsubBusy ? 'Checking…' : 'Unsubscribe'}</span>
               </button>
             )}
           </div>
